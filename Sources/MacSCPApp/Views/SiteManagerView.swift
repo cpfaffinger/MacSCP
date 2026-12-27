@@ -1,0 +1,461 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+import MacSCPCore
+
+struct SiteManagerView: View {
+    @ObservedObject var appState: AppState
+    @ObservedObject var l10n = LocalizationManager.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selectedID: UUID?
+    @State private var draft: SessionProfile = SessionProfile()
+    @State private var draftPassword: String = ""
+    @State private var draftPassphrase: String = ""
+    @State private var searchText: String = ""
+    @State private var editorTab: Int = 0
+
+    @State private var importFeedback: String?
+    @State private var showNewFolderSheet = false
+    @State private var newFolderText = ""
+
+    private var filteredSessions: [SessionProfile] {
+        if searchText.isEmpty { return appState.sessions }
+        return appState.sessions.filter {
+            $0.name.localizedCaseInsensitiveContains(searchText) ||
+            $0.host.localizedCaseInsensitiveContains(searchText) ||
+            $0.folder.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    private var groupedSessions: [(folder: String, items: [SessionProfile])] {
+        let dict = Dictionary(grouping: filteredSessions, by: { $0.folder })
+        let sortedKeys = dict.keys.sorted { a, b in
+            if a.isEmpty { return true }
+            if b.isEmpty { return false }
+            return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+        }
+        return sortedKeys.map { ($0, (dict[$0] ?? []).sorted { $0.name < $1.name }) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack {
+                Label(l10n.text(.siteManager), systemImage: "server.rack")
+                    .font(.title3.bold())
+                Spacer()
+                Menu {
+                    Button(l10n.text(.importWinSCP)) { importWinSCPFile() }
+                    Button(l10n.text(.importPuTTY)) { importPuTTYFile() }
+                } label: {
+                    Label(l10n.text(.importSessions), systemImage: "square.and.arrow.down")
+                }
+                .menuStyle(.borderedButton)
+
+                Button(l10n.text(.close)) { dismiss() }
+            }
+            .padding(14)
+
+            if let fb = importFeedback {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Text(fb).font(.caption)
+                    Spacer()
+                    Button(l10n.text(.close)) { importFeedback = nil }.buttonStyle(.borderless).font(.caption)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.green.opacity(0.12))
+            }
+
+            Divider()
+
+            HSplitView {
+                // Left Sidebar: Folders & Sessions
+                VStack(spacing: 0) {
+                    TextField(l10n.text(.searchSessions), text: $searchText)
+                        .textFieldStyle(.roundedBorder)
+                        .padding(8)
+
+                    List(selection: $selectedID) {
+                        ForEach(groupedSessions, id: \.folder) { group in
+                            Section(group.folder.isEmpty ? l10n.text(.savedSessions) : group.folder) {
+                                ForEach(group.items) { session in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(session.name).font(.body)
+                                        Text(session.displayAddress)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .tag(session.id)
+                                    .contextMenu {
+                                        Button(l10n.text(.connectCommander)) {
+                                            appState.openCommander(for: session)
+                                        }
+                                        Button(l10n.text(.connectPuTTY)) {
+                                            appState.openStandaloneTerminal(for: session)
+                                        }
+                                        Divider()
+                                        Button(l10n.text(.duplicate)) {
+                                            if let copy = appState.duplicateSession(id: session.id) {
+                                                selectSession(copy)
+                                            }
+                                        }
+                                        Button(l10n.text(.delete), role: .destructive) {
+                                            appState.deleteSession(id: session.id)
+                                            if selectedID == session.id { selectedID = nil }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.sidebar)
+
+                    Divider()
+
+                    HStack(spacing: 6) {
+                        Button {
+                            let newProfile = SessionProfile(
+                                name: l10n.text(.newSite),
+                                terminalSettings: appState.settings.defaultTerminalSettings
+                            )
+                            appState.saveSession(newProfile)
+                            selectSession(newProfile)
+                        } label: {
+                            Label(l10n.text(.newSite), systemImage: "plus")
+                        }
+                        .controlSize(.small)
+
+                        Button {
+                            newFolderText = ""
+                            showNewFolderSheet = true
+                        } label: {
+                            Image(systemName: "folder.badge.plus")
+                        }
+                        .help(l10n.text(.newFolder))
+                        .controlSize(.small)
+
+                        Spacer()
+
+                        Button(role: .destructive) {
+                            if let id = selectedID {
+                                appState.deleteSession(id: id)
+                                selectedID = nil
+                            }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .disabled(selectedID == nil)
+                        .controlSize(.small)
+                    }
+                    .padding(8)
+                }
+                .frame(minWidth: 230, idealWidth: 260, maxWidth: 320)
+
+                // Right Panel: Session Editor
+                VStack(spacing: 0) {
+                    TabView(selection: $editorTab) {
+                        generalEditorTab
+                            .tabItem { Text(l10n.text(.generalTab)) }
+                            .tag(0)
+
+                        authEditorTab
+                            .tabItem { Text(l10n.text(.authTab)) }
+                            .tag(1)
+
+                        terminalEditorTab
+                            .tabItem { Text(l10n.text(.terminalTab)) }
+                            .tag(2)
+
+                        tunnelsEditorTab
+                            .tabItem { Text(l10n.text(.tunnelsTab)) }
+                            .tag(3)
+
+                        advancedEditorTab
+                            .tabItem { Text(l10n.text(.advancedTab)) }
+                            .tag(4)
+                    }
+                    .padding(14)
+
+                    Divider()
+
+                    // Action Footer
+                    HStack(spacing: 10) {
+                        Button(l10n.text(.save)) {
+                            saveDraft()
+                        }
+                        .disabled(draft.host.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                        Spacer()
+
+                        Button {
+                            saveDraftIfNamed()
+                            appState.openStandaloneTerminal(
+                                for: draft,
+                                password: draftPassword.isEmpty ? nil : draftPassword,
+                                passphrase: draftPassphrase.isEmpty ? nil : draftPassphrase
+                            )
+                        } label: {
+                            Label(l10n.text(.connectPuTTY), systemImage: "terminal")
+                        }
+                        .disabled(draft.host.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                        Button {
+                            saveDraftIfNamed()
+                            appState.openCommander(
+                                for: draft,
+                                password: draftPassword.isEmpty ? nil : draftPassword,
+                                passphrase: draftPassphrase.isEmpty ? nil : draftPassphrase
+                            )
+                        } label: {
+                            Label(l10n.text(.connectCommander), systemImage: "rectangle.split.2x1")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(draft.host.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    .padding(12)
+                }
+                .frame(minWidth: 500)
+            }
+        }
+        .frame(width: 840, height: 560)
+        .onAppear {
+            if let first = appState.sessions.first {
+                selectSession(first)
+            }
+        }
+        .onChange(of: selectedID) { _, newID in
+            if let id = newID, let found = appState.sessions.first(where: { $0.id == id }) {
+                loadDraft(from: found)
+            }
+        }
+        .sheet(isPresented: $showNewFolderSheet) {
+            PromptTextSheet(
+                title: l10n.text(.newFolder),
+                placeholder: l10n.text(.folderName),
+                text: $newFolderText,
+                onConfirm: {
+                    appState.addFolder(newFolderText)
+                    draft.folder = newFolderText
+                    showNewFolderSheet = false
+                },
+                onCancel: { showNewFolderSheet = false }
+            )
+        }
+    }
+
+    // MARK: - Editor Tabs
+
+    private var generalEditorTab: some View {
+        Form {
+            TextField(l10n.text(.sessionName), text: $draft.name)
+            TextField(l10n.text(.folderName), text: $draft.folder)
+            Picker(l10n.text(.protocolLabel), selection: $draft.protocolType) {
+                ForEach(FileProtocolType.allCases) { p in
+                    Text(l10n.text(p.localizationKey)).tag(p)
+                }
+            }
+            HStack {
+                TextField(l10n.text(.hostName), text: $draft.host)
+                TextField(l10n.text(.port), value: $draft.port, format: .number)
+                    .frame(width: 80)
+            }
+            TextField(l10n.text(.username), text: $draft.username)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var authEditorTab: some View {
+        Form {
+            Picker(l10n.text(.authMethod), selection: $draft.authMethod) {
+                ForEach(AuthMethodType.allCases) { m in
+                    Text(l10n.text(m.localizationKey)).tag(m)
+                }
+            }
+
+            if draft.authMethod == .password || draft.authMethod == .keyboardInteractive {
+                SecureField(l10n.text(.password), text: $draftPassword)
+            }
+
+            if draft.authMethod == .privateKey || draft.authMethod == .sshAgent {
+                HStack {
+                    TextField(l10n.text(.privateKeyFile), text: Binding(
+                        get: { draft.privateKeyPath ?? "" },
+                        set: { draft.privateKeyPath = $0.isEmpty ? nil : $0 }
+                    ))
+                    Button(l10n.text(.browse)) {
+                        pickKeyFile()
+                    }
+                }
+                SecureField(l10n.text(.passphrase), text: $draftPassphrase)
+            }
+
+            Toggle(l10n.text(.saveCredentialsKeychain), isOn: $draft.saveCredentialsInKeychain)
+            Toggle(l10n.text(.useSSHAgentForwarding), isOn: $draft.enableAgentForwarding)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var terminalEditorTab: some View {
+        Form {
+            TextField(l10n.text(.terminalType), text: $draft.terminalSettings.terminalType)
+            Picker(l10n.text(.terminalTheme), selection: $draft.terminalSettings.colorTheme) {
+                ForEach(PuTTYColorTheme.allCases) { theme in
+                    Text(theme.displayName).tag(theme)
+                }
+            }
+            TextField(l10n.text(.terminalFont), text: $draft.terminalSettings.fontName)
+            HStack {
+                Text(l10n.text(.terminalFontSize))
+                Spacer()
+                Stepper("\(Int(draft.terminalSettings.fontSize)) pt", value: $draft.terminalSettings.fontSize, in: 9...28, step: 1)
+            }
+            TextField(l10n.text(.terminalScrollback), value: $draft.terminalSettings.scrollbackLines, format: .number)
+            Toggle(l10n.text(.terminalRightClickPaste), isOn: $draft.terminalSettings.rightClickPastes)
+            Toggle(l10n.text(.terminalCopyOnSelect), isOn: $draft.terminalSettings.copyOnSelect)
+            Picker(l10n.text(.terminalBellMode), selection: $draft.terminalSettings.bellMode) {
+                ForEach(TerminalBellMode.allCases) { bell in
+                    Text(bell.rawValue.capitalized).tag(bell)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var tunnelsEditorTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(l10n.text(.tunnelTitle)).font(.headline)
+                Spacer()
+                Button {
+                    draft.tunnels.append(TunnelConfig(name: "Tunnel \(draft.tunnels.count + 1)"))
+                } label: {
+                    Label(l10n.text(.addTunnel), systemImage: "plus")
+                }
+                .controlSize(.small)
+            }
+
+            List {
+                ForEach($draft.tunnels) { $tunnel in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Picker("", selection: $tunnel.type) {
+                                ForEach(TunnelType.allCases) { t in
+                                    Text(l10n.text(t.localizationKey)).tag(t)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 155)
+
+                            TextField(l10n.text(.bindAddress), text: $tunnel.bindAddress)
+                                .frame(width: 100)
+                            TextField(l10n.text(.sourcePort), value: $tunnel.sourcePort, format: .number)
+                                .frame(width: 65)
+
+                            if tunnel.type != .dynamicSOCKS5 {
+                                Text("→")
+                                TextField(l10n.text(.destinationHost), text: $tunnel.destinationHost)
+                                TextField(l10n.text(.destinationPort), value: $tunnel.destinationPort, format: .number)
+                                    .frame(width: 65)
+                            }
+
+                            Button(role: .destructive) {
+                                draft.tunnels.removeAll { $0.id == tunnel.id }
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        Toggle(l10n.text(.autoStartTunnel), isOn: $tunnel.autoStart)
+                            .font(.caption)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private var advancedEditorTab: some View {
+        Form {
+            TextField(l10n.text(.remoteStartDirectory), text: $draft.remoteStartDirectory)
+            TextField(l10n.text(.localStartDirectory), text: $draft.localStartDirectory)
+            TextField(l10n.text(.keepaliveSeconds), value: $draft.keepaliveIntervalSeconds, format: .number)
+            Toggle(l10n.text(.showHiddenFiles), isOn: $draft.showHiddenFiles)
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: - Actions
+
+    private func selectSession(_ profile: SessionProfile) {
+        selectedID = profile.id
+        loadDraft(from: profile)
+    }
+
+    private func loadDraft(from profile: SessionProfile) {
+        draft = profile
+        draftPassword = KeychainService.shared.readSecret(for: profile.id, kind: .password) ?? ""
+        draftPassphrase = KeychainService.shared.readSecret(for: profile.id, kind: .keyPassphrase) ?? ""
+    }
+
+    private func saveDraft() {
+        if draft.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            draft.name = draft.host
+        }
+        appState.saveSession(
+            draft,
+            password: draftPassword.isEmpty ? nil : draftPassword,
+            passphrase: draftPassphrase.isEmpty ? nil : draftPassphrase
+        )
+        selectedID = draft.id
+    }
+
+    private func saveDraftIfNamed() {
+        if !draft.host.isEmpty {
+            saveDraft()
+        }
+    }
+
+    private func pickKeyFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.showsHiddenFiles = true
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
+        if panel.runModal() == .OK, let url = panel.url {
+            draft.privateKeyPath = url.path
+        }
+    }
+
+    private func importWinSCPFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "ini") ?? .data]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let imported = try WinSCPImporter.importFile(at: url)
+                let count = appState.importSessions(imported)
+                importFeedback = l10n.format(.importSuccessFormat, count)
+            } catch {
+                importFeedback = "\(l10n.text(.importError)): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func importPuTTYFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "reg") ?? .data]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let imported = try PuTTYImporter.importFile(at: url)
+                let count = appState.importSessions(imported)
+                importFeedback = l10n.format(.importSuccessFormat, count)
+            } catch {
+                importFeedback = "\(l10n.text(.importError)): \(error.localizedDescription)"
+            }
+        }
+    }
+}

@@ -1,0 +1,36 @@
+# Swift Package Manager & Xcode build artifacts (kept out of OneDrive & Git)
+.build/
+.swiftpm/
+DerivedData/
+build/
+dist/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.app/
+*.dmg
+
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Secrets & local test fixtures
+*.ppk
+*.pem
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.env

@@ -1,0 +1,116 @@
+# MacSCP
+
+**MacSCP** is a native macOS desktop application combining the classic **WinSCP Commander** experience, a **1:1 PuTTY Terminal** port, **PuTTYgen** key management, and a **Pageant** SSH Key Agent into one fast SwiftUI + AppKit app.
+
+Built natively in Swift for Apple Silicon & macOS — **no Electron, no external macOS Terminal.app wrapper**.
+
+---
+
+## Features
+
+### WinSCP Commander (Dual-Pane SFTP & SCP)
+- **Classic Commander Layout**: Local macOS filesystem on the left, remote SSH server on the right.
+- **SFTP v3 with Automatic SCP Fallback**: Uses native SFTP and automatically falls back to SCP over SSH exec when SFTP is unavailable on minimal or embedded hosts.
+- **Full File Management**: Drag & Drop uploads from Finder, recursive folder uploads/downloads, rename, delete, mkdir, `chmod` permissions dialog (symbolic + octal), hidden file toggle, and live Transfer Queue & Session Log.
+- **Edit Remote Files Locally**: Open any remote file in your preferred macOS editor — MacSCP watches for saves and uploads changes automatically.
+- **Directory Synchronization**: Local → Remote, Remote → Local, and Bidirectional sync with size/timestamp comparison, orphan deletion option, exclusion globs, and interactive diff preview before executing.
+
+### Native 1:1 PuTTY Terminal for macOS
+- **Built-in Terminal Emulator**: Powered directly by `SwiftTerm` (full `xterm-256color`, alternate screen for `vim`/`htop`/`tmux`, scrollback, dynamic PTY resizing).
+- **1-Click Integration**: Open a PuTTY terminal tab or embedded split-pane terminal right from any SFTP session — automatically inheriting host, credentials/key, and current remote directory.
+- **PuTTY Behavior & Themes**: Classic PuTTY right-click paste, copy-on-select, configurable fonts & sizes, session output logging to file, and color palettes (**PuTTY Classic**, Dracula, Solarized Dark/Light, Nord, One Dark, Gruvbox Dark).
+
+### PPK v2/v3, OpenSSH Keys & PuTTYgen
+- **Native `.ppk` Support**: Pure-Swift parser and serializer for **PuTTY `.ppk` v3** (Argon2d/Argon2i/Argon2id + AES-256-CBC + HMAC-SHA256) and **`.ppk` v2** (SHA-1 + AES-256-CBC + HMAC-SHA1).
+- **OpenSSH & PEM Support**: Parses and writes unencrypted and `bcrypt` + `aes256-ctr`/`aes256-cbc` encrypted OpenSSH private keys (`Ed25519`, `ECDSA P-256/P-384/P-521`, `RSA`).
+- **Built-in Key Generator (PuTTYgen)**: Generate new key pairs, inspect SHA-256 / MD5 fingerprints & `authorized_keys` lines, and convert bidirectionally between `.ppk` v2/v3 and OpenSSH.
+
+### SSH Key Agent (Pageant) & macOS `ssh-agent`
+- **Built-in Key Agent**: Load `.ppk` and OpenSSH keys into memory and serve them over a local OpenSSH-compatible Unix domain socket (`agent.sock`).
+- **Native macOS `ssh-agent` Integration**: Reads identities from `SSH_AUTH_SOCK` and delegates signing transparently.
+- **SSH Agent Forwarding** toggle per session.
+
+### SSH Tunneling & Port Forwarding
+- **Local Port Forwarding (`-L`)**
+- **Remote Port Forwarding (`-R`)**
+- **Dynamic SOCKS5 Proxy (`-D`)**
+- Configure per-session auto-start tunnels or start/stop tunnels live during an active session.
+
+### Session Management, Keychain & Importers
+- **Site Manager**: Organize hosts in folders with macOS **Keychain** credential storage and `~/.ssh/known_hosts` host-key verification (including hashed `|1|...` entries and interactive Trust-on-First-Use prompts).
+- **WinSCP `.ini` Importer**: Imports folder hierarchies, hosts, ports, protocols, PPK paths, and keepalive settings.
+- **PuTTY `.reg` Importer**: Imports saved sessions, terminal fonts/scrollback, PPK paths, and `PortForwardings` (`L`/`R`/`D` tunnels).
+
+### Multilingual UI
+- **English** (default) and **German (Deutsch)**, switchable live in the toolbar or Settings with zero restart required.
+
+---
+
+## Requirements
+
+- macOS 15.0 or later
+- Xcode 16+ / Swift 6.0+
+
+---
+
+## Building & Running
+
+Build outside the repository directory (recommended if stored in cloud-synced folders such as OneDrive):
+
+```bash
+# Build & package MacSCP.app
+chmod +x scripts/build_app.sh
+./scripts/build_app.sh release
+
+# Launch the desktop app
+open dist/MacSCP.app
+```
+
+Or run directly with Swift Package Manager:
+
+```bash
+swift build --scratch-path /tmp/MacSCP-build
+```
+
+## Running Tests
+
+```bash
+swift test --scratch-path /tmp/MacSCP-build
+```
+
+The test suite verifies:
+- RFC 7693 BLAKE2b and RFC 9106 Argon2d / Argon2i / Argon2id test vectors
+- PuTTY `.ppk` v2 & v3 encryption, decryption, MAC validation, and OpenSSH `ssh-keygen` interoperability
+- Live POSIX `AF_UNIX` SSH Agent protocol listing and cryptographic signing
+- WinSCP `.ini` and PuTTY `.reg` (including tunnel forwarding) imports
+- Directory synchronization diffing and SCP protocol / `ls` output parsing
+- `known_hosts` verification (plain, custom ports, hashed entries, mismatch detection)
+- 100% English/German localization key parity
+
+---
+
+## Project Structure
+
+```text
+MacSCP/
+├── Package.swift
+├── Resources/Info.plist
+├── scripts/build_app.sh
+├── Sources/
+│   ├── MacSCPCore/
+│   │   ├── Agent/          # Built-in Pageant socket server & macOS ssh-agent client
+│   │   ├── Crypto/         # BLAKE2b, Argon2, bcrypt-pbkdf, AES, PPK v2/v3, OpenSSH codecs
+│   │   ├── Localization/   # Runtime EN / DE string catalogs
+│   │   ├── Models/         # SessionProfile, RemoteFile, TransferTask, Sync, Tunnels
+│   │   ├── SSH/            # SSH auth, KnownHosts, SFTP, SCP fallback, Sync, Tunnels, PTY shell
+│   │   └── Storage/        # Keychain, SessionStore, WinSCP.ini & PuTTY.reg importers
+│   └── MacSCPApp/
+│       ├── MacSCPApp.swift
+│       ├── AppState.swift
+│       └── Views/          # Commander, PuTTY Terminal, Site Manager, Sync, Tunnels, PuTTYgen, Agent
+└── Tests/MacSCPCoreTests/
+```
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
