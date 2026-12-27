@@ -7,6 +7,45 @@ public enum HostKeyVerificationResult: Equatable, Sendable {
     case hostKeyMismatch(expectedFingerprint: String, actualFingerprint: String, algorithm: String)
 }
 
+public struct HostKeyRejectedError: Error, LocalizedError, Sendable {
+    public let reason: String
+    public init(reason: String = "Host key verification failed or was rejected by user.") {
+        self.reason = reason
+    }
+    public var errorDescription: String? { reason }
+}
+
+public enum HostKeyPromptDecision: Sendable {
+    case acceptAndSave
+    case acceptOnce
+    case reject
+}
+
+public struct HostKeyChallenge: Sendable {
+    public let host: String
+    public let port: Int
+    public let algorithm: String
+    public let fingerprintSHA256: String
+    public let expectedFingerprintSHA256: String?
+    public let isMismatch: Bool
+
+    public init(
+        host: String,
+        port: Int,
+        algorithm: String,
+        fingerprintSHA256: String,
+        expectedFingerprintSHA256: String?,
+        isMismatch: Bool
+    ) {
+        self.host = host
+        self.port = port
+        self.algorithm = algorithm
+        self.fingerprintSHA256 = fingerprintSHA256
+        self.expectedFingerprintSHA256 = expectedFingerprintSHA256
+        self.isMismatch = isMismatch
+    }
+}
+
 /// Manages OpenSSH `~/.ssh/known_hosts` verification, hashed host matching (`|1|...`), and persistence.
 public final class KnownHostsManager: @unchecked Sendable {
     public static let shared = KnownHostsManager()

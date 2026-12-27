@@ -1,5 +1,4 @@
 import Foundation
-import NIOSSH
 
 public enum SSHTransportError: Error, LocalizedError, Sendable {
     case authenticationFailed(details: String)
@@ -7,7 +6,8 @@ public enum SSHTransportError: Error, LocalizedError, Sendable {
     case keyFileNotFound(path: String)
     case hostKeyRejected(details: String)
     case sftpSubsystemFailed(details: String)
-    case processError(code: Int32, stderr: String)
+    case libssh2Error(code: Int32, message: String)
+    case sftpStatusError(code: UInt32, message: String)
     case protocolError(details: String)
     case disconnected
 
@@ -18,21 +18,20 @@ public enum SSHTransportError: Error, LocalizedError, Sendable {
         case .keyFileNotFound(let p): return "Private key file not found at path: \(p)"
         case .hostKeyRejected(let d): return "Host key verification failed: \(d)"
         case .sftpSubsystemFailed(let d): return "SFTP subsystem failed: \(d)"
-        case .processError(let code, let stderr):
-            let clean = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            return clean.isEmpty ? "SSH exited with status \(code)." : "SSH exited with status \(code): \(clean)"
+        case .libssh2Error(let code, let message):
+            let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? "Embedded SSH engine error (\(code))." : "SSH error (\(code)): \(clean)"
+        case .sftpStatusError(let code, let message):
+            return "SFTP error (\(code)): \(message)"
         case .protocolError(let d): return "SSH/SFTP protocol error: \(d)"
         case .disconnected: return "SSH session is not connected."
         }
     }
 }
 
-/// Formats any SSH/SFTP/NIOSSH error into a readable summary AND a full copyable diagnostic report.
+/// Formats any SSH/SFTP/libssh2 error into a readable summary AND a full copyable diagnostic report.
 public enum SSHErrorFormatter {
     public static func shortDescription(_ error: Error) -> String {
-        if let nioErr = error as? NIOSSHError {
-            return "NIOSSH (\(nioErr.type)): \(String(describing: nioErr))"
-        }
         if let localized = error as? LocalizedError, let desc = localized.errorDescription, !desc.isEmpty {
             return desc
         }
@@ -51,6 +50,7 @@ public enum SSHErrorFormatter {
             "=== MacSCP Connection Error Report ===",
             "Timestamp: \(iso)",
             "App Version: \(MacSCPVersion.current)",
+            "SSH Engine: \(EmbeddedSSHClient.engineDescription)",
             "Session: \(profile.name) (\(profile.displayAddress))",
             "Protocol: \(profile.protocolType.rawValue)",
             "Auth Method: \(profile.authMethod.rawValue)",

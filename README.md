@@ -2,22 +2,27 @@
 
 **MacSCP** is a native macOS desktop application combining the classic **WinSCP Commander** experience, a **1:1 PuTTY Terminal** port, **PuTTYgen** key management, and a **Pageant** SSH Key Agent into one fast SwiftUI + AppKit app.
 
-Built natively in Swift for Apple Silicon & macOS — **no Electron, no external macOS Terminal.app wrapper**.
+Built natively in Swift for Apple Silicon & macOS — **100% embedded in-process SSH2/SFTP/SCP/PTY/Tunnel engine (`libssh2` + OpenSSL 3.6)** — **no Electron, no external `/usr/bin/ssh` CLI dependency, and no macOS Terminal.app wrapper**.
 
 ---
 
 ## Features
 
+### 100% Embedded SSH2 Engine (`libssh2` + OpenSSL 3.6)
+- **Zero External SSH Binary**: All SSH2 handshakes, SFTP v3, SCP fallback, interactive PTY channels, and port forwarding tunnels run completely in-process inside MacSCP (App Sandbox–ready).
+- **Modern Cryptography**: Full support for `rsa-sha2-512`, `rsa-sha2-256`, `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, `curve25519-sha256`, `aes256-gcm`, `chacha20-poly1305`, and `aes256-ctr`.
+- **In-Memory Private Key Auth**: Decrypted `.ppk` v2/v3 and OpenSSH keys are authenticated directly from RAM (`libssh2_userauth_publickey_frommemory`) and wiped immediately — never written to temporary files on disk.
+
 ### WinSCP Commander (Dual-Pane SFTP & SCP)
-- **Classic Commander Layout**: Local macOS filesystem on the left, remote SSH server on the right.
-- **SFTP v3 with Automatic SCP Fallback**: Uses native SFTP and automatically falls back to SCP over SSH exec when SFTP is unavailable on minimal or embedded hosts.
-- **Full File Management**: Drag & Drop uploads from Finder, recursive folder uploads/downloads, rename, delete, mkdir, `chmod` permissions dialog (symbolic + octal), hidden file toggle, and live Transfer Queue & Session Log.
+- **Classic Commander Layout**: Local macOS filesystem on the left, remote SSH server on the right, with a WinSCP-style collapsible transfer queue drawer (auto-shown on active transfers).
+- **SFTP v3 with Automatic SCP Fallback**: Uses embedded `libssh2` SFTP v3 and automatically falls back to embedded `libssh2` SCP when SFTP is unavailable on minimal or embedded hosts.
+- **Full File Management**: Drag & Drop uploads from Finder, recursive folder uploads/downloads, rename, delete, mkdir, `chmod` permissions dialog (symbolic + octal), hidden file toggle, copyable error diagnostics, and live Transfer Queue & Session Log.
 - **Edit Remote Files Locally**: Open any remote file in your preferred macOS editor — MacSCP watches for saves and uploads changes automatically.
 - **Directory Synchronization**: Local → Remote, Remote → Local, and Bidirectional sync with size/timestamp comparison, orphan deletion option, exclusion globs, and interactive diff preview before executing.
 
 ### Native 1:1 PuTTY Terminal for macOS
-- **Built-in Terminal Emulator**: Powered directly by `SwiftTerm` (full `xterm-256color`, alternate screen for `vim`/`htop`/`tmux`, scrollback, dynamic PTY resizing).
-- **1-Click Integration**: Open a PuTTY terminal tab or embedded split-pane terminal right from any SFTP session — automatically inheriting host, credentials/key, and current remote directory.
+- **Built-in Terminal Emulator**: Powered directly by `SwiftTerm` + embedded non-blocking `libssh2` PTY channels (full `xterm-256color`, alternate screen for `vim`/`htop`/`tmux`, scrollback, dynamic PTY resizing).
+- **1-Click & `⌘P` Integration**: Press `⌘P` (or click **PuTTY**) from any connected Commander session to open a PuTTY terminal tab right in your current remote directory, or toggle an embedded split-pane terminal.
 - **PuTTY Behavior & Themes**: Classic PuTTY right-click paste, copy-on-select, configurable fonts & sizes, session output logging to file, and color palettes (**PuTTY Classic**, Dracula, Solarized Dark/Light, Nord, One Dark, Gruvbox Dark).
 
 ### PPK v2/v3, OpenSSH Keys & PuTTYgen
