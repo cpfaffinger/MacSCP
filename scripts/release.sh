@@ -44,12 +44,17 @@ rm -rf "$DMG_STAGING"
 
 # 3. Native macOS .pkg installer (installs/upgrades directly to /Applications/MacSCP.app)
 echo "==> Packaging ${PKG_NAME}..."
+PKG_ROOT="/tmp/MacSCP-pkg-root"
+rm -rf "$PKG_ROOT"
+mkdir -p "$PKG_ROOT"
+cp -R "$APP_BUNDLE" "$PKG_ROOT/MacSCP.app"
 pkgbuild \
-    --component "$APP_BUNDLE" \
+    --root "$PKG_ROOT" \
     --install-location /Applications \
     --identifier "com.cpfaffinger.MacSCP" \
     --version "$VERSION" \
     "$RELEASE_DIR/$PKG_NAME"
+rm -rf "$PKG_ROOT"
 
 # 4. SHA-256 Checksums
 echo "==> Generating SHA256SUMS.txt..."
