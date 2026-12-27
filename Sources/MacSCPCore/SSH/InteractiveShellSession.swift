@@ -113,7 +113,7 @@ public final class InteractiveShellSession: @unchecked Sendable {
         }
         let handle = try FileHandle(forWritingTo: url)
         try handle.seekToEnd()
-        let header = "\n=~=~=~=~=~=~=~=~=~=~=~= MacSCP PuTTY log \(ISO8601DateFormatter().string(from: Date())) =~=~=~=~=~=~=~=~=~=~=~=\n"
+        let header = "\n=~=~=~=~=~=~=~=~=~=~=~= SCP for Mac PuTTY log \(ISO8601DateFormatter().string(from: Date())) =~=~=~=~=~=~=~=~=~=~=~=\n"
         try handle.write(contentsOf: Data(header.utf8))
         lock.withLock { logFileHandle = handle }
     }

@@ -8,7 +8,7 @@ struct MacSCPApplication: App {
     @StateObject private var l10n = LocalizationManager.shared
 
     var body: some Scene {
-        WindowGroup("MacSCP") {
+        WindowGroup("SCP for Mac") {
             MainWorkspaceView(appState: appState)
                 .frame(minWidth: 1080, minHeight: 680)
         }

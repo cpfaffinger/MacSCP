@@ -3,7 +3,7 @@ import Foundation
 public enum StringsEN {
     public static let table: [L10nKey: String] = [
         // App & Menu
-        .appTitle: "MacSCP",
+        .appTitle: "SCP for Mac",
         .newSession: "New Session",
         .openTerminal: "Open PuTTY Terminal",
         .openInTerminal: "Open in PuTTY",
@@ -179,7 +179,7 @@ public enum StringsEN {
         .tunnelStopped: "Stopped",
 
         // PuTTYgen
-        .puttyGenTitle: "MacSCP Key Generator (PuTTYgen)",
+        .puttyGenTitle: "SCP for Mac Key Generator (PuTTYgen)",
         .generateKeyPair: "Generate Key Pair",
         .loadExistingKey: "Load Key (.ppk / OpenSSH)…",
         .keyType: "Key Algorithm",
@@ -201,7 +201,7 @@ public enum StringsEN {
         .passphraseMismatch: "Passphrases do not match.",
 
         // Key Agent (Pageant)
-        .keyAgentTitle: "MacSCP Key Agent (Pageant)",
+        .keyAgentTitle: "SCP for Mac Key Agent (Pageant)",
         .builtinAgentSection: "Built-in Key Agent (PPK & OpenSSH)",
         .systemAgentSection: "macOS System ssh-agent",
         .agentSocketPath: "Agent Socket",
@@ -238,9 +238,9 @@ public enum StringsEN {
         // Updates
         .checkForUpdates: "Check for Updates…",
         .updateAvailableTitle: "Update Available",
-        .upToDateTitle: "MacSCP is Up to Date",
+        .upToDateTitle: "SCP for Mac is Up to Date",
         .upToDateMessageFormat: "You are running the latest version (v%@).",
-        .updateAvailableMessageFormat: "MacSCP v%@ is available (installed: v%@).",
+        .updateAvailableMessageFormat: "SCP for Mac v%@ is available (installed: v%@).",
         .installUpdateNow: "Download & Install Update",
         .openReleasePage: "Open GitHub Release",
         .downloadingUpdate: "Downloading and verifying update…",
@@ -287,7 +287,7 @@ public enum StringsEN {
         .chooseLocalFolder: "Choose Local Folder…",
         .grantFolderAccess: "Grant Folder Access…",
         .sandboxFolderAccessHint: "macOS App Sandbox requires one-time permission to browse this local folder. Select a folder to grant persistent access.",
-        .sandboxAgentNotice: "The built-in MacSCP Key Agent runs in-memory inside the App Sandbox. External macOS ssh-agent sockets are unavailable in Mac App Store builds.",
-        .knownHostsLocationHint: "Host keys are stored securely inside MacSCP's container."
+        .sandboxAgentNotice: "The built-in SCP for Mac Key Agent runs in-memory inside the App Sandbox. External macOS ssh-agent sockets are unavailable in Mac App Store builds.",
+        .knownHostsLocationHint: "Host keys are stored securely inside SCP for Mac's container."
     ]
 }

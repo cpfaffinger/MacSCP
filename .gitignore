@@ -4,7 +4,6 @@
 DerivedData/
 build/
 dist/
-*.xcodeproj/
 *.xcworkspace/
 xcuserdata/
 *.moved-aside
@@ -34,3 +33,5 @@ id_rsa*
 id_ed25519*
 id_ecdsa*
 .env
+
+*.xcodeproj/xcuserdata/

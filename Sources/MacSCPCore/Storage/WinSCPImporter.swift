@@ -115,7 +115,7 @@ public enum WinSCPImporter {
     /// and start directories) into a standard WinSCP `.ini` file format.
     public static func exportINI(sessions: [SessionProfile]) -> String {
         var lines: [String] = [
-            "; Exported by MacSCP v\(MacSCPVersion.current)",
+            "; Exported by SCP for Mac v\(MacSCPVersion.current)",
             "[Configuration\\Interface]",
             "RandomSeedFile=.\\winscp.rnd",
             ""

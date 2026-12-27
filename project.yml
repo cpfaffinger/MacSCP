@@ -1,0 +1,120 @@
+name: MacSCP
+options:
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+configs:
+  Debug: debug
+  Release: release
+  AppStore: release
+
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: 82F98Q8QGQ
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  MacSCPCore:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Sources/MacSCPCore
+    dependencies:
+      - package: libssh2-spm
+        product: CSSH2
+      - package: swift-crypto
+        product: Crypto
+      - package: swift-crypto
+        product: _CryptoExtras
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cpfaffinger.MacSCP.MacSCPCore
+        DEFINES_MODULE: YES
+        GENERATE_INFOPLIST_FILE: YES
+      configs:
+        AppStore:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) APP_STORE"
+
+  MacSCP:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/MacSCPApp
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: Resources/AppIcon.icns
+        buildPhase: resources
+    dependencies:
+      - target: MacSCPCore
+      - package: SwiftTerm
+        product: SwiftTerm
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cpfaffinger.MacSCP
+        INFOPLIST_FILE: Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Resources/MacSCP-AppStore.entitlements
+        ENABLE_APP_SANDBOX: YES
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "MacSCP App Store"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) APP_STORE"
+        AppStore:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "MacSCP App Store"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) APP_STORE"
+
+  MacSCPCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/MacSCPCoreTests
+    dependencies:
+      - target: MacSCPCore
+      - package: libssh2-spm
+        product: CSSH2
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cpfaffinger.MacSCP.MacSCPCoreTests
+        GENERATE_INFOPLIST_FILE: YES
+
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    from: 1.2.0
+  libssh2-spm:
+    url: https://github.com/Lakr233/libssh2-spm.git
+    from: 2.0.3
+  swift-crypto:
+    url: https://github.com/apple/swift-crypto.git
+    from: 3.12.3
+
+schemes:
+  MacSCP:
+    build:
+      targets:
+        MacSCP: all
+        MacSCPCoreTests: [test]
+    run:
+      config: Debug
+      executable: MacSCP
+    test:
+      config: Debug
+      targets:
+        - MacSCPCoreTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: AppStore
+      revealArchiveInOrganizer: true

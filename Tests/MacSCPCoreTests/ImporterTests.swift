@@ -203,6 +203,6 @@ final class ImporterTests: XCTestCase {
         )
         XCTAssertTrue(report.contains("example.com"))
         XCTAssertTrue(report.contains("Permission denied"))
-        XCTAssertTrue(report.contains("MacSCP Connection Error Report"))
+        XCTAssertTrue(report.contains("SCP for Mac Connection Error Report"))
     }
 }

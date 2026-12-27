@@ -11,7 +11,7 @@ struct PuTTYgenView: View {
     @State private var selectedAlgorithm: SSHKeyAlgorithm = .ed25519
     @State private var rsaBits: Int = 4096
     @State private var keyPair: SSHKeyPair?
-    @State private var comment: String = "macscp-\(NSUserName())"
+    @State private var comment: String = "scp-for-mac-\(NSUserName())"
     @State private var passphrase: String = ""
     @State private var confirmPassphrase: String = ""
     @State private var statusMessage: String?
@@ -114,7 +114,7 @@ struct PuTTYgenView: View {
 
                                     Button {
                                         appState.keyAgent.addKey(key)
-                                        setStatus("Loaded into MacSCP Key Agent (Pageant).", error: false)
+                                        setStatus("Loaded into SCP for Mac Key Agent (Pageant).", error: false)
                                     } label: {
                                         Label(l10n.text(.addToKeyAgent), systemImage: "person.badge.key")
                                     }

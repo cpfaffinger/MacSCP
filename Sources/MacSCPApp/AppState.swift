@@ -71,11 +71,11 @@ public final class AppState: ObservableObject {
 
     public init(
         store: SessionStore = SessionStore(),
-        l10n: LocalizationManager = .shared,
+        l10n: LocalizationManager? = nil,
         keyAgent: MacSCPKeyAgent = .shared
     ) {
         self.store = store
-        self.l10n = l10n
+        self.l10n = l10n ?? LocalizationManager.shared
         self.keyAgent = keyAgent
 
         self.sessions = store.sessions
@@ -97,7 +97,7 @@ public final class AppState: ObservableObject {
         }
         refreshAgentState()
 
-        l10n.objectWillChange
+        self.l10n.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
@@ -766,11 +766,11 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
 
         Task {
             do {
-                let onProgress: @Sendable (UInt64, UInt64) -> Void = { [weak self] done, total in
+                let onProgress: @Sendable (UInt64, UInt64) -> Void = { done, total in
                     Task { @MainActor in
-                        guard let idx = self?.transfers.firstIndex(where: { $0.id == taskID }) else { return }
-                        self?.transfers[idx].transferredBytes = done
-                        if total > 0 { self?.transfers[idx].totalBytes = total }
+                        guard let idx = self.transfers.firstIndex(where: { $0.id == taskID }) else { return }
+                        self.transfers[idx].transferredBytes = done
+                        if total > 0 { self.transfers[idx].totalBytes = total }
                     }
                 }
                 switch direction {
@@ -821,15 +821,20 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
                     NSWorkspace.shared.open(localEditURL)
                 }
 
-                _ = editWatcher.watch(localURL: localEditURL, remotePath: file.fullPath) { [weak self] url, remotePath in
-                    Task { @MainActor in
-                        self?.logs.append(SessionLogEntry(level: .transfer, message: "Detected save on \(url.lastPathComponent), auto-uploading to \(remotePath)..."))
-                        try? await self?.connection.upload(localPath: url.path, remotePath: remotePath)
-                        await self?.refreshRemote()
-                    }
-                }
+                installEditWatcher(localURL: localEditURL, remotePath: file.fullPath)
             } catch {
                 statusError = error.localizedDescription
+            }
+        }
+    }
+
+    private func installEditWatcher(localURL: URL, remotePath: String) {
+        _ = editWatcher.watch(localURL: localURL, remotePath: remotePath) { [weak self] url, remotePath in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.logs.append(SessionLogEntry(level: .transfer, message: "Detected save on \(url.lastPathComponent), auto-uploading to \(remotePath)..."))
+                try? await self.connection.upload(localPath: url.path, remotePath: remotePath)
+                await self.refreshRemote()
             }
         }
     }

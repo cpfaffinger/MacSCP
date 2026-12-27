@@ -48,7 +48,7 @@ public enum SSHErrorFormatter {
     ) -> String {
         let iso = ISO8601DateFormatter().string(from: Date())
         var lines: [String] = [
-            "=== MacSCP Connection Error Report ===",
+            "=== SCP for Mac Connection Error Report ===",
             "Timestamp: \(iso)",
             "App Version: \(MacSCPVersion.current)",
             "Distribution: \(AppDistribution.channelDescription)",

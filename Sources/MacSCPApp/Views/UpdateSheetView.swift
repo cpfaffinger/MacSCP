@@ -21,7 +21,7 @@ struct UpdateSheetView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(l10n.text(.checkForUpdates))
                         .font(.title3.bold())
-                    Text("MacSCP v\(MacSCPVersion.current) · github.com/\(UpdateChecker.defaultRepo)")
+                    Text("SCP for Mac v\(MacSCPVersion.current) · github.com/\(UpdateChecker.defaultRepo)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

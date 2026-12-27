@@ -1,12 +1,12 @@
-# Privacy Policy — MacSCP
+# Privacy Policy — SCP for Mac (MacSCP)
 
 **Last updated:** December 2026
 
-MacSCP is a local, open-source macOS SFTP, SCP, and SSH terminal client. Your privacy and security are fundamental to how MacSCP is designed.
+SCP for Mac (MacSCP) is a local, open-source macOS SFTP, SCP, and SSH terminal client. Your privacy and security are fundamental to how SCP for Mac is designed.
 
 ## Data Collection
-- **MacSCP does not collect, transmit, sell, or share any personal data, telemetry, analytics, crash logs, or usage statistics.**
-- There are **no** third-party advertising, tracking, or analytics SDKs embedded in MacSCP.
+- **SCP for Mac does not collect, transmit, sell, or share any personal data, telemetry, analytics, crash logs, or usage statistics.**
+- There are **no** third-party advertising, tracking, or analytics SDKs embedded in SCP for Mac.
 
 ## Local Storage & Security
 - **Saved Sessions & Preferences:** Stored exclusively on your Mac inside macOS Application Support (`sessions.json` and `known_hosts`).

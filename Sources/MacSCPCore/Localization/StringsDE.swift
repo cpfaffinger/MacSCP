@@ -3,7 +3,7 @@ import Foundation
 public enum StringsDE {
     public static let table: [L10nKey: String] = [
         // App & Menu
-        .appTitle: "MacSCP",
+        .appTitle: "SCP for Mac",
         .newSession: "Neue Sitzung",
         .openTerminal: "PuTTY-Terminal öffnen",
         .openInTerminal: "In PuTTY öffnen",
@@ -179,7 +179,7 @@ public enum StringsDE {
         .tunnelStopped: "Gestoppt",
 
         // PuTTYgen
-        .puttyGenTitle: "MacSCP Schlüsselgenerator (PuTTYgen)",
+        .puttyGenTitle: "SCP for Mac Schlüsselgenerator (PuTTYgen)",
         .generateKeyPair: "Schlüsselpaar erzeugen",
         .loadExistingKey: "Schlüssel laden (.ppk / OpenSSH)…",
         .keyType: "Schlüssel-Algorithmus",
@@ -201,7 +201,7 @@ public enum StringsDE {
         .passphraseMismatch: "Die Passphrasen stimmen nicht überein.",
 
         // Key Agent (Pageant)
-        .keyAgentTitle: "MacSCP Schlüsselagent (Pageant)",
+        .keyAgentTitle: "SCP for Mac Schlüsselagent (Pageant)",
         .builtinAgentSection: "Integrierter Schlüsselagent (PPK & OpenSSH)",
         .systemAgentSection: "macOS System ssh-agent",
         .agentSocketPath: "Agent-Socket",
@@ -238,9 +238,9 @@ public enum StringsDE {
         // Updates
         .checkForUpdates: "Nach Updates suchen…",
         .updateAvailableTitle: "Update verfügbar",
-        .upToDateTitle: "MacSCP ist aktuell",
+        .upToDateTitle: "SCP for Mac ist aktuell",
         .upToDateMessageFormat: "Du verwendest bereits die neueste Version (v%@).",
-        .updateAvailableMessageFormat: "MacSCP v%@ ist verfügbar (installiert: v%@).",
+        .updateAvailableMessageFormat: "SCP for Mac v%@ ist verfügbar (installiert: v%@).",
         .installUpdateNow: "Update laden & installieren",
         .openReleasePage: "GitHub-Release öffnen",
         .downloadingUpdate: "Update wird geladen und geprüft…",
@@ -287,7 +287,7 @@ public enum StringsDE {
         .chooseLocalFolder: "Lokalen Ordner wählen…",
         .grantFolderAccess: "Ordnerzugriff gewähren…",
         .sandboxFolderAccessHint: "Die macOS App Sandbox benötigt einmalig deine Freigabe für diesen lokalen Ordner. Wähle einen Ordner aus, um dauerhaften Zugriff zu gewähren.",
-        .sandboxAgentNotice: "Der integrierte MacSCP-Schlüsselagent läuft vollständig im Speicher innerhalb der App Sandbox. Externe macOS ssh-agent-Sockets sind in Mac-App-Store-Builds nicht verfügbar.",
-        .knownHostsLocationHint: "Host-Schlüssel werden sicher im MacSCP-Container gespeichert."
+        .sandboxAgentNotice: "Der integrierte SCP for Mac-Schlüsselagent läuft vollständig im Speicher innerhalb der App Sandbox. Externe macOS ssh-agent-Sockets sind in Mac-App-Store-Builds nicht verfügbar.",
+        .knownHostsLocationHint: "Host-Schlüssel werden sicher im SCP for Mac-Container gespeichert."
     ]
 }

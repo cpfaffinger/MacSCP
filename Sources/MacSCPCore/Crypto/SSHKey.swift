@@ -163,7 +163,7 @@ public struct SSHKeyPair: Identifiable, Equatable, Sendable {
     public static func generate(
         algorithm: SSHKeyAlgorithm,
         rsaBits: Int = 4096,
-        comment: String = "macscp-key"
+        comment: String = "scp-for-mac-key"
     ) throws -> SSHKeyPair {
         switch algorithm {
         case .ed25519:

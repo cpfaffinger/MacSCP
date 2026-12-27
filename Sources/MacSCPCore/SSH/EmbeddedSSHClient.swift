@@ -388,7 +388,7 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
                     return
                 }
             }
-            lastFailureReason = "No key in MacSCP Key Agent or system ssh-agent was accepted by the server."
+            lastFailureReason = "No key in SCP for Mac Key Agent or system ssh-agent was accepted by the server."
 
         case .password:
             guard let pwd = password, !pwd.isEmpty else {
@@ -440,7 +440,7 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
     private func tryAuthenticateBuiltinAgent(sess: OpaquePointer, username: String) -> Bool {
         for key in MacSCPKeyAgent.shared.builtinKeys() {
             if let rc = try? authenticateWithKeyPair(sess: sess, username: username, keyPair: key), rc == 0 {
-                log(.info, "Authenticated via MacSCP built-in Key Agent (\(key.comment.isEmpty ? key.algorithm.displayName : key.comment)).")
+                log(.info, "Authenticated via SCP for Mac built-in Key Agent (\(key.comment.isEmpty ? key.algorithm.displayName : key.comment)).")
                 return true
             }
         }
@@ -682,7 +682,7 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
         if let sess {
             libssh2_session_set_blocking(sess, 1)
             libssh2_session_set_timeout(sess, 2_000)
-            _ = libssh2_session_disconnect_ex(sess, SSH_DISCONNECT_BY_APPLICATION, "MacSCP disconnect", "")
+            _ = libssh2_session_disconnect_ex(sess, SSH_DISCONNECT_BY_APPLICATION, "SCP for Mac disconnect", "")
             _ = libssh2_session_free(sess)
         }
         ctx?.release()

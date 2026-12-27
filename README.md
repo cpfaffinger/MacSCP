@@ -1,8 +1,12 @@
-# MacSCP
+# SCP for Mac (MacSCP)
 
-**MacSCP** is a native macOS desktop application combining the classic **WinSCP Commander** experience, a **1:1 PuTTY Terminal** port, **PuTTYgen** key management, and a **Pageant** SSH Key Agent into one fast SwiftUI + AppKit app.
+**SCP for Mac** (open-source repository: **MacSCP**) is a native macOS desktop application combining the classic **WinSCP Commander** experience, a **1:1 PuTTY Terminal** port, **PuTTYgen** key management, and a **Pageant** SSH Key Agent into one fast SwiftUI + AppKit app.
 
 Built natively in Swift for Apple Silicon & macOS — **100% embedded in-process SSH2/SFTP/SCP/PTY/Tunnel engine (`libssh2` + OpenSSL 3.6)** — **no Electron, no external `/usr/bin/ssh` CLI dependency, and no macOS Terminal.app wrapper**.
+
+![SCP for Mac — Dual-Pane SFTP/SCP Commander](docs/screenshots/main-window-commander.png)
+
+![SCP for Mac — Saved Sessions & Quick Connect](docs/screenshots/main-window-dashboard.png)
 
 ---
 
@@ -106,6 +110,8 @@ chmod +x scripts/build_app.sh
 # Launch the desktop app
 open dist/MacSCP.app
 ```
+
+Open the Xcode project with `open MacSCP.xcodeproj`. The shared **MacSCP** scheme has an **AppStore** archive configuration that uses the App Store entitlements and the `MacSCP App Store` provisioning profile. To regenerate the project from its checked-in XcodeGen spec, run `xcodegen generate`.
 
 Or run directly with Swift Package Manager:
 
