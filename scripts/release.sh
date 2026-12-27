@@ -17,7 +17,13 @@ MACSCP_DIST_DIR="$DIST_DIR" "$ROOT_DIR/scripts/build_app.sh" release
 
 # Ensure Info.plist version matches release version
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$APP_BUNDLE/Contents/Info.plist"
-codesign --force --deep --sign - "$APP_BUNDLE"
+
+if [ -n "${DEVELOPER_ID_APP:-}" ]; then
+    echo "==> Signing MacSCP.app with Developer ID Application (${DEVELOPER_ID_APP})..."
+    codesign --force --deep --options runtime --timestamp --sign "$DEVELOPER_ID_APP" "$APP_BUNDLE"
+else
+    codesign --force --deep --sign - "$APP_BUNDLE"
+fi
 
 rm -rf "$RELEASE_DIR"
 mkdir -p "$RELEASE_DIR"
@@ -48,13 +54,28 @@ PKG_ROOT="/tmp/MacSCP-pkg-root"
 rm -rf "$PKG_ROOT"
 mkdir -p "$PKG_ROOT"
 cp -R "$APP_BUNDLE" "$PKG_ROOT/MacSCP.app"
-pkgbuild \
-    --root "$PKG_ROOT" \
-    --install-location /Applications \
-    --identifier "com.cpfaffinger.MacSCP" \
-    --version "$VERSION" \
-    "$RELEASE_DIR/$PKG_NAME"
+if [ -n "${DEVELOPER_ID_INSTALLER:-}" ]; then
+    pkgbuild \
+        --root "$PKG_ROOT" \
+        --install-location /Applications \
+        --identifier "com.cpfaffinger.MacSCP" \
+        --version "$VERSION" \
+        --sign "$DEVELOPER_ID_INSTALLER" \
+        "$RELEASE_DIR/$PKG_NAME"
+else
+    pkgbuild \
+        --root "$PKG_ROOT" \
+        --install-location /Applications \
+        --identifier "com.cpfaffinger.MacSCP" \
+        --version "$VERSION" \
+        "$RELEASE_DIR/$PKG_NAME"
+fi
 rm -rf "$PKG_ROOT"
+
+if [ -n "${DEVELOPER_ID_APP:-}" ]; then
+    echo "==> Signing ${DMG_NAME}..."
+    codesign --force --timestamp --sign "$DEVELOPER_ID_APP" "$RELEASE_DIR/$DMG_NAME"
+fi
 
 # 4. SHA-256 Checksums
 echo "==> Generating SHA256SUMS.txt..."

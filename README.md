@@ -63,10 +63,18 @@ Download the latest release from [GitHub Releases](https://github.com/cpfaffinge
 - **`.dmg` Disk Image** (`MacSCP-<version>-arm64.dmg`): Open and drag **MacSCP.app** into **Applications**.
 - **`.pkg` macOS Installer** (`MacSCP-<version>-arm64.pkg`): Double-click to install or upgrade in `/Applications`.
 
-> **First launch note (unsigned open-source build):** Because the app is ad-hoc signed without a paid Apple Developer notarization certificate, macOS Gatekeeper may ask for confirmation on first open. Either run the one-line installer above (which clears the quarantine flag automatically), or right-click `MacSCP.app` → **Open**, or run:
-> ```bash
-> xattr -dr com.apple.quarantine /Applications/MacSCP.app
-> ```
+> **macOS Gatekeeper Notice (Unsigned Open-Source Releases):**
+> Because community builds distributed on GitHub are currently ad-hoc signed (unless signed & notarized with an Apple Developer ID certificate), macOS Gatekeeper may display *"Apple could not verify MacSCP is free of malware"* when opening a downloaded `.pkg` or `.dmg`.
+>
+> - **Easiest (no warning):** Use the one-line installer above (`install.sh`), which downloads directly via `curl`, verifies `SHA256SUMS.txt`, and clears the quarantine flag automatically.
+> - **For `.pkg`:** After the warning appears, open **System Settings → Privacy & Security → Open Anyway**, or run:
+>   ```bash
+>   xattr -d com.apple.quarantine ~/Downloads/MacSCP-*.pkg && open ~/Downloads/MacSCP-*.pkg
+>   ```
+> - **For `.dmg`:** Drag `MacSCP.app` into `/Applications`, then run:
+>   ```bash
+>   xattr -dr com.apple.quarantine /Applications/MacSCP.app
+>   ```
 
 ### Option 3: Built-in In-App Auto-Updater
 

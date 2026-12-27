@@ -13,9 +13,13 @@ struct CommanderView: View {
     }
 
     @State private var bottomTab: BottomTab = .transfers
-    @State private var showBottomDrawer: Bool = true
+    @State private var showBottomDrawer: Bool = false
     @State private var showErrorDetailsSheet: Bool = false
     @State private var copiedErrorRecently: Bool = false
+
+    private var activeTransferCount: Int {
+        viewModel.transfers.filter { $0.status == .running || $0.status == .pending }.count
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,8 +60,13 @@ struct CommanderView: View {
                 .disabled(viewModel.connectionState != .connected)
 
                 Button {
-                    viewModel.toggleSplitTerminal()
-                    if viewModel.showSplitTerminal {
+                    if showBottomDrawer && bottomTab == .terminal {
+                        showBottomDrawer = false
+                    } else {
+                        if viewModel.embeddedTerminalVM == nil {
+                            viewModel.showSplitTerminal = false
+                            viewModel.toggleSplitTerminal()
+                        }
                         bottomTab = .terminal
                         showBottomDrawer = true
                     }
@@ -151,56 +160,30 @@ struct CommanderView: View {
 
             Divider()
 
-            // Classic Dual-Pane Commander + Bottom Drawer
-            VSplitView {
-                HSplitView {
-                    // Left Pane: Local macOS Filesystem
-                    FilePaneView(
-                        title: l10n.text(.localPaneTitle),
-                        isRemote: false,
-                        currentPath: $viewModel.localPath,
-                        files: viewModel.localFiles,
-                        selection: $viewModel.selectedLocalIDs,
-                        isBusy: false,
-                        protocolBadge: nil,
-                        onNavigate: { viewModel.navigateLocal(to: $0) },
-                        onRefresh: { viewModel.refreshLocal() },
-                        onPrimaryTransfer: { viewModel.uploadSelectedLocal() },
-                        onNewFolder: { viewModel.createLocalDirectory(name: $0) },
-                        onRename: { viewModel.renameLocal(file: $0, newName: $1) },
-                        onDelete: { viewModel.deleteLocal(file: $0) }
-                    )
-                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
-
-                    // Right Pane: Remote SSH/SFTP/SCP Filesystem
-                    FilePaneView(
-                        title: "\(l10n.text(.remotePaneTitle)) (\(viewModel.profile.host))",
-                        isRemote: true,
-                        currentPath: $viewModel.remotePath,
-                        files: viewModel.remoteFiles,
-                        selection: $viewModel.selectedRemoteIDs,
-                        isBusy: viewModel.isBusy,
-                        protocolBadge: viewModel.connectionState == .connected ? viewModel.activeProtocolLabel : nil,
-                        onNavigate: { path in Task { await viewModel.navigateRemote(to: path) } },
-                        onRefresh: { Task { await viewModel.refreshRemote() } },
-                        onPrimaryTransfer: { viewModel.downloadSelectedRemote() },
-                        onNewFolder: { name in Task { await viewModel.createRemoteDirectory(name: name) } },
-                        onRename: { file, name in Task { await viewModel.renameRemote(file: file, newName: name) } },
-                        onDelete: { file in Task { await viewModel.deleteRemote(file: file) } },
-                        onEditRemote: { file in viewModel.editRemoteFileLocally(file) },
-                        onChmodRemote: { file, mode in Task { await viewModel.chmodRemote(file: file, permissions: mode) } },
-                        onDropFileURLs: { urls in
-                            for url in urls { viewModel.uploadLocalURL(url) }
-                        }
-                    )
-                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(minHeight: 280)
-
+            // Classic Dual-Pane Commander + Optional Collapsible Bottom Drawer
+            Group {
                 if showBottomDrawer {
-                    bottomDrawer
-                        .frame(minHeight: 150, idealHeight: 210)
+                    VSplitView {
+                        dualPaneExplorer
+                            .frame(minHeight: 240, maxHeight: .infinity)
+                        bottomDrawer
+                            .frame(minHeight: 140, idealHeight: 210)
+                    }
+                } else {
+                    dualPaneExplorer
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            }
+
+            Divider()
+
+            // Slim WinSCP-Style Bottom Status & Drawer Toggle Bar
+            bottomStatusBar
+        }
+        .onChange(of: activeTransferCount) { oldCount, newCount in
+            if newCount > oldCount {
+                bottomTab = .transfers
+                showBottomDrawer = true
             }
         }
         .sheet(isPresented: $viewModel.showSyncSheet) {
@@ -214,6 +197,115 @@ struct CommanderView: View {
                 report: viewModel.statusErrorReport ?? viewModel.statusError ?? ""
             )
         }
+    }
+
+    private var dualPaneExplorer: some View {
+        HSplitView {
+            // Left Pane: Local macOS Filesystem
+            FilePaneView(
+                title: l10n.text(.localPaneTitle),
+                isRemote: false,
+                currentPath: $viewModel.localPath,
+                files: viewModel.localFiles,
+                selection: $viewModel.selectedLocalIDs,
+                isBusy: false,
+                protocolBadge: nil,
+                onNavigate: { viewModel.navigateLocal(to: $0) },
+                onRefresh: { viewModel.refreshLocal() },
+                onPrimaryTransfer: { viewModel.uploadSelectedLocal() },
+                onNewFolder: { viewModel.createLocalDirectory(name: $0) },
+                onRename: { viewModel.renameLocal(file: $0, newName: $1) },
+                onDelete: { viewModel.deleteLocal(file: $0) }
+            )
+            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+
+            // Right Pane: Remote SSH/SFTP/SCP Filesystem
+            FilePaneView(
+                title: "\(l10n.text(.remotePaneTitle)) (\(viewModel.profile.host))",
+                isRemote: true,
+                currentPath: $viewModel.remotePath,
+                files: viewModel.remoteFiles,
+                selection: $viewModel.selectedRemoteIDs,
+                isBusy: viewModel.isBusy,
+                protocolBadge: viewModel.connectionState == .connected ? viewModel.activeProtocolLabel : nil,
+                onNavigate: { path in Task { await viewModel.navigateRemote(to: path) } },
+                onRefresh: { Task { await viewModel.refreshRemote() } },
+                onPrimaryTransfer: { viewModel.downloadSelectedRemote() },
+                onNewFolder: { name in Task { await viewModel.createRemoteDirectory(name: name) } },
+                onRename: { file, name in Task { await viewModel.renameRemote(file: file, newName: name) } },
+                onDelete: { file in Task { await viewModel.deleteRemote(file: file) } },
+                onEditRemote: { file in viewModel.editRemoteFileLocally(file) },
+                onChmodRemote: { file, mode in Task { await viewModel.chmodRemote(file: file, permissions: mode) } },
+                onDropFileURLs: { urls in
+                    for url in urls { viewModel.uploadLocalURL(url) }
+                }
+            )
+            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var bottomStatusBar: some View {
+        HStack(spacing: 8) {
+            drawerToggleButton(
+                tab: .transfers,
+                title: "\(l10n.text(.transferQueue)) (\(viewModel.transfers.count))",
+                icon: activeTransferCount > 0 ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down.circle"
+            )
+            drawerToggleButton(
+                tab: .log,
+                title: "\(l10n.text(.sessionLog)) (\(viewModel.logs.count))",
+                icon: "doc.plaintext"
+            )
+            drawerToggleButton(
+                tab: .terminal,
+                title: l10n.text(.splitTerminal),
+                icon: "terminal"
+            )
+
+            Spacer()
+
+            if activeTransferCount > 0 {
+                ProgressView().controlSize(.mini)
+                Text("\(activeTransferCount) active")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Button {
+                showBottomDrawer.toggle()
+            } label: {
+                Image(systemName: showBottomDrawer ? "chevron.down" : "chevron.up")
+                    .font(.caption2)
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func drawerToggleButton(tab: BottomTab, title: String, icon: String) -> some View {
+        let isActive = showBottomDrawer && bottomTab == tab
+        return Button {
+            if isActive {
+                showBottomDrawer = false
+            } else {
+                if tab == .terminal && viewModel.embeddedTerminalVM == nil && viewModel.connectionState == .connected {
+                    viewModel.showSplitTerminal = false
+                    viewModel.toggleSplitTerminal()
+                }
+                bottomTab = tab
+                showBottomDrawer = true
+            }
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.caption)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(isActive ? Color.accentColor.opacity(0.2) : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+        }
+        .buttonStyle(.plain)
     }
 
     private var statusBadge: some View {
