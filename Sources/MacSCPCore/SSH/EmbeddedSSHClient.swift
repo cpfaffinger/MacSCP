@@ -123,17 +123,23 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
                         _ = libssh2_session_flag(sess, LIBSSH2_FLAG_SIGPIPE, 1)
                         libssh2_session_set_blocking(sess, 1)
                         libssh2_session_set_timeout(sess, 20_000)
-                        if self.profile.keepaliveIntervalSeconds > 0 {
-                            libssh2_keepalive_config(sess, 1, UInt32(self.profile.keepaliveIntervalSeconds))
-                        }
+                        // IMPORTANT: Never call libssh2_keepalive_config() before libssh2_session_handshake()!
+                        // OpenSSH 9.6+/10.0 strict-kex (Terrapin CVE-2023-48795) aborts the handshake (-8)
+                        // if any keepalive packet is sent prior to NEWKEYS. Keepalive is enabled after auth.
 
                         let rc = libssh2_session_handshake(sess, fd)
                         guard rc == 0 else {
                             let msg = Self.sessionErrorMessage(sess, fallbackCode: rc)
+                            let kex = libssh2_session_methods(sess, LIBSSH2_METHOD_KEX).map { String(cString: $0) } ?? "?"
+                            let hk = libssh2_session_methods(sess, LIBSSH2_METHOD_HOSTKEY).map { String(cString: $0) } ?? "?"
+                            let cipher = libssh2_session_methods(sess, LIBSSH2_METHOD_CRYPT_CS).map { String(cString: $0) } ?? "?"
+                            let mac = libssh2_session_methods(sess, LIBSSH2_METHOD_MAC_CS).map { String(cString: $0) } ?? "?"
                             libssh2_session_free(sess)
                             unmanaged.release()
                             Darwin.close(fd)
-                            throw SSHTransportError.connectionFailed(details: "SSH handshake failed (\(rc)): \(msg)")
+                            throw SSHTransportError.connectionFailed(
+                                details: "SSH handshake failed (\(rc)): \(msg) [KEX=\(kex), HostKey=\(hk), Cipher=\(cipher), MAC=\(mac)]"
+                            )
                         }
 
                         // Extract server host key
@@ -192,6 +198,11 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
                 DispatchQueue.global(qos: .userInitiated).async {
                     do {
                         try self.authenticateSync(password: password, passphrase: passphrase)
+                        // Enable SSH keepalive safely AFTER handshake & authentication (strict-kex compliant)
+                        if self.profile.keepaliveIntervalSeconds > 0,
+                           let sess = self.lock.withLock({ self.session }) {
+                            libssh2_keepalive_config(sess, 1, UInt32(self.profile.keepaliveIntervalSeconds))
+                        }
                         cont.resume()
                     } catch {
                         cont.resume(throwing: error)
