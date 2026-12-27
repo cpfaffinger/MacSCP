@@ -27,6 +27,14 @@ struct MacSCPApplication: App {
             }
 
             CommandMenu("Tools") {
+                Button(l10n.text(.openInTerminal)) {
+                    appState.openTerminalForActiveCommander()
+                }
+                .keyboardShortcut("p", modifiers: [.command])
+                .disabled(!appState.canOpenTerminalForActiveTab)
+
+                Divider()
+
                 Button(l10n.text(.puttyGen)) {
                     appState.showPuTTYgen = true
                 }

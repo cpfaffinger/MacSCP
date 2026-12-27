@@ -57,6 +57,7 @@ struct CommanderView: View {
                 } label: {
                     Label(l10n.text(.openInTerminal), systemImage: "terminal.fill")
                 }
+                .help("\(l10n.text(.openInTerminal)) (⌘P)")
                 .disabled(viewModel.connectionState != .connected)
 
                 Button {

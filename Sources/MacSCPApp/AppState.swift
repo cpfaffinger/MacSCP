@@ -229,6 +229,28 @@ public final class AppState: ObservableObject {
         vm.startOnExistingConnection()
     }
 
+    public var canOpenTerminalForActiveTab: Bool {
+        guard let activeID = activeTabID,
+              let tab = tabs.first(where: { $0.id == activeID }) else { return false }
+        switch tab {
+        case .commander(let vm):
+            return vm.connectionState == .connected
+        case .terminal(let vm):
+            return vm.isConnected
+        }
+    }
+
+    public func openTerminalForActiveCommander() {
+        guard let activeID = activeTabID,
+              let tab = tabs.first(where: { $0.id == activeID }) else { return }
+        switch tab {
+        case .commander(let vm):
+            vm.openFullPuTTYTab()
+        case .terminal(let vm):
+            vm.duplicateTerminal()
+        }
+    }
+
     public func closeTab(id: UUID) {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         let removed = tabs.remove(at: idx)
@@ -344,6 +366,7 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
             }
             self.connectionState = .connected
             self.activeProtocolLabel = connection.activeFileProtocol.rawValue
+            self.appState?.objectWillChange.send()
 
             let startDir = profile.remoteStartDirectory.isEmpty ? "." : profile.remoteStartDirectory
             let resolved = (try? await connection.resolveRealPath(startDir)) ?? "/"

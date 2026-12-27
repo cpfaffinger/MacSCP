@@ -337,6 +337,10 @@ struct MainWorkspaceView: View {
             .help(l10n.text(.connectPuTTY))
         }
         .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            appState.openCommander(for: session)
+        }
     }
 
     private func toolCard(title: String, subtitle: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -422,6 +426,10 @@ private struct DashboardFolderNodeView: View {
                     .help(l10n.text(.connectPuTTY))
                 }
                 .padding(.vertical, 2)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    appState.openCommander(for: session)
+                }
             }
         } label: {
             HStack(spacing: 6) {
