@@ -48,6 +48,58 @@ final class ImporterTests: XCTestCase {
         XCTAssertEqual(router.authMethod, .password)
     }
 
+    func testWinSCPIniExportRoundTrip() {
+        let sessions = [
+            SessionProfile(
+                name: "Web Server 01",
+                folder: "Production/EU",
+                protocolType: .sftpWithSCPFallback,
+                host: "web01.example.com",
+                port: 2222,
+                username: "deploy",
+                authMethod: .privateKey,
+                privateKeyPath: "/Users/test/OneDrive/SSH Keys/prod.ppk",
+                enableAgentForwarding: true,
+                keepaliveIntervalSeconds: 45,
+                remoteStartDirectory: "/var/www/my site",
+                localStartDirectory: "/Users/test/Projects"
+            ),
+            SessionProfile(
+                name: "Legacy Switch",
+                folder: "",
+                protocolType: .scp,
+                host: "10.0.0.1",
+                port: 22,
+                username: "admin",
+                authMethod: .password,
+                keepaliveIntervalSeconds: 0
+            )
+        ]
+
+        let exportedINI = WinSCPImporter.exportINI(sessions: sessions)
+        XCTAssertTrue(exportedINI.contains("[Sessions\\Production%2FEU%2FWeb%20Server%2001]"))
+        XCTAssertTrue(exportedINI.contains("[Sessions\\Legacy%20Switch]"))
+
+        let reimported = WinSCPImporter.parse(iniText: exportedINI)
+        XCTAssertEqual(reimported.count, 2)
+
+        let web = reimported.first(where: { $0.name == "Web Server 01" })
+        XCTAssertEqual(web?.folder, "Production/EU")
+        XCTAssertEqual(web?.host, "web01.example.com")
+        XCTAssertEqual(web?.port, 2222)
+        XCTAssertEqual(web?.username, "deploy")
+        XCTAssertEqual(web?.privateKeyPath, "/Users/test/OneDrive/SSH Keys/prod.ppk")
+        XCTAssertEqual(web?.enableAgentForwarding, true)
+        XCTAssertEqual(web?.keepaliveIntervalSeconds, 45)
+        XCTAssertEqual(web?.remoteStartDirectory, "/var/www/my site")
+        XCTAssertEqual(web?.localStartDirectory, "/Users/test/Projects")
+
+        let legacy = reimported.first(where: { $0.name == "Legacy Switch" })
+        XCTAssertEqual(legacy?.folder, "")
+        XCTAssertEqual(legacy?.protocolType, .scp)
+        XCTAssertEqual(legacy?.authMethod, .password)
+    }
+
     func testPuTTYRegImportWithPortForwardings() {
         let reg = """
         Windows Registry Editor Version 5.00

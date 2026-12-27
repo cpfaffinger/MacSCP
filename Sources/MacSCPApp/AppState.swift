@@ -128,6 +128,11 @@ public final class AppState: ObservableObject {
         reloadStore()
     }
 
+    public func deleteAllSessions() {
+        store.deleteAllSessions()
+        reloadStore()
+    }
+
     public func duplicateSession(id: UUID) -> SessionProfile? {
         let copy = store.duplicate(id: id)
         reloadStore()

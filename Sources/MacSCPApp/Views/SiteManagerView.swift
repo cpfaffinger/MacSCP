@@ -180,6 +180,7 @@ struct SiteManagerView: View {
     @State private var pendingImport: PendingImportPayload?
     @State private var showNewFolderSheet = false
     @State private var newFolderText = ""
+    @State private var showDeleteAllConfirm = false
 
     private var filteredSessions: [SessionProfile] {
         if searchText.isEmpty { return appState.sessions }
@@ -198,7 +199,7 @@ struct SiteManagerView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Header
-            HStack {
+            HStack(spacing: 8) {
                 Label(l10n.text(.siteManager), systemImage: "server.rack")
                     .font(.title3.bold())
                 Spacer()
@@ -209,6 +210,20 @@ struct SiteManagerView: View {
                     Label(l10n.text(.importSessions), systemImage: "square.and.arrow.down")
                 }
                 .menuStyle(.borderedButton)
+
+                Button {
+                    exportWinSCPINIFile()
+                } label: {
+                    Label(l10n.text(.exportWinSCPINI), systemImage: "square.and.arrow.up")
+                }
+                .disabled(appState.sessions.isEmpty)
+
+                Button(role: .destructive) {
+                    showDeleteAllConfirm = true
+                } label: {
+                    Label(l10n.text(.deleteAllSessions), systemImage: "trash")
+                }
+                .disabled(appState.sessions.isEmpty && appState.folders.isEmpty)
 
                 Button(l10n.text(.close)) { dismiss() }
             }
@@ -412,6 +427,19 @@ struct SiteManagerView: View {
                     pendingImport = nil
                 }
             )
+        }
+        .alert(l10n.text(.confirmDeleteAllTitle), isPresented: $showDeleteAllConfirm) {
+            Button(l10n.text(.cancel), role: .cancel) {}
+            Button(l10n.text(.deleteAllSessions), role: .destructive) {
+                appState.deleteAllSessions()
+                selectedID = nil
+                draft = SessionProfile(terminalSettings: appState.settings.defaultTerminalSettings)
+                draftPassword = ""
+                draftPassphrase = ""
+                importFeedback = l10n.text(.deleteAllSuccess)
+            }
+        } message: {
+            Text(l10n.format(.confirmDeleteAllMessageFormat, appState.sessions.count))
         }
     }
 
@@ -675,6 +703,22 @@ struct SiteManagerView: View {
                 pendingImport = PendingImportPayload(sourceName: url.lastPathComponent, sourceURL: url, sessions: imported)
             } catch {
                 importFeedback = "\(l10n.text(.importError)): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func exportWinSCPINIFile() {
+        guard !appState.sessions.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "WinSCP.ini"
+        panel.allowedContentTypes = [UTType(filenameExtension: "ini") ?? .plainText]
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try WinSCPImporter.exportFile(sessions: appState.sessions, to: url)
+                importFeedback = l10n.format(.exportSuccessFormat, appState.sessions.count, url.lastPathComponent)
+            } catch {
+                importFeedback = "\(l10n.text(.exportError)): \(error.localizedDescription)"
             }
         }
     }

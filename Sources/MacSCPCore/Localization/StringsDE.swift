@@ -266,6 +266,15 @@ public enum StringsDE {
         .duplicateSession: "Sitzung duplizieren",
         .closeTab: "Tab schließen",
         .closeOtherTabs: "Andere Tabs schließen",
-        .sessionMenu: "Sitzung"
+        .sessionMenu: "Sitzung",
+
+        // Export & Delete All Sessions
+        .exportWinSCPINI: "Als WinSCP.ini exportieren…",
+        .exportSuccessFormat: "%d Sitzung(en) nach %@ exportiert.",
+        .exportError: "Export fehlgeschlagen",
+        .deleteAllSessions: "Alle löschen…",
+        .confirmDeleteAllTitle: "Alle gespeicherten Sitzungen löschen?",
+        .confirmDeleteAllMessageFormat: "Alle %d gespeicherten Sitzungen, Ordner und Keychain-Zugangsdaten unwiderruflich löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.",
+        .deleteAllSuccess: "Alle gespeicherten Sitzungen wurden gelöscht."
     ]
 }

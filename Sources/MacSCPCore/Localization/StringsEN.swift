@@ -266,6 +266,15 @@ public enum StringsEN {
         .duplicateSession: "Duplicate Session",
         .closeTab: "Close Tab",
         .closeOtherTabs: "Close Other Tabs",
-        .sessionMenu: "Session"
+        .sessionMenu: "Session",
+
+        // Export & Delete All Sessions
+        .exportWinSCPINI: "Export as WinSCP.ini…",
+        .exportSuccessFormat: "Exported %d session(s) to %@.",
+        .exportError: "Export failed",
+        .deleteAllSessions: "Delete All…",
+        .confirmDeleteAllTitle: "Delete All Saved Sessions?",
+        .confirmDeleteAllMessageFormat: "Permanently delete all %d saved session(s), folders, and stored keychain credentials? This action cannot be undone.",
+        .deleteAllSuccess: "All saved sessions were deleted."
     ]
 }

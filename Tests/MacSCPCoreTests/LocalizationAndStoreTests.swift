@@ -46,6 +46,15 @@ final class LocalizationAndStoreTests: XCTestCase {
         let added = try reloaded.importJSON(jsonData)
         XCTAssertEqual(added, 1)
         XCTAssertEqual(reloaded.sessions.count, 2)
+
+        // Delete all saved sessions & folders
+        reloaded.deleteAllSessions()
+        XCTAssertTrue(reloaded.sessions.isEmpty)
+        XCTAssertTrue(reloaded.folders.isEmpty)
+
+        let afterDeleteReload = SessionStore(storageURL: tmp)
+        XCTAssertTrue(afterDeleteReload.sessions.isEmpty)
+        XCTAssertTrue(afterDeleteReload.folders.isEmpty)
     }
 
     func testKnownHostsVerificationPlainHashedAndMismatch() throws {

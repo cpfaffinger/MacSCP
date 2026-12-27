@@ -323,4 +323,13 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case closeTab
     case closeOtherTabs
     case sessionMenu
+
+    // Export & Delete All Sessions
+    case exportWinSCPINI
+    case exportSuccessFormat
+    case exportError
+    case deleteAllSessions
+    case confirmDeleteAllTitle
+    case confirmDeleteAllMessageFormat
+    case deleteAllSuccess
 }

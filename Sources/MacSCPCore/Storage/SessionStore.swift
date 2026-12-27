@@ -110,6 +110,15 @@ public final class SessionStore: @unchecked Sendable {
         try? save()
     }
 
+    public func deleteAllSessions() {
+        for session in sessions {
+            KeychainService.shared.deleteSecrets(for: session.id)
+        }
+        sessions.removeAll()
+        folders.removeAll()
+        try? save()
+    }
+
     @discardableResult
     public func duplicate(id: UUID) -> SessionProfile? {
         guard var copy = sessions.first(where: { $0.id == id }) else { return nil }
