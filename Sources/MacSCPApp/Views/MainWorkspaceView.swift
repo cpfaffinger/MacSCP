@@ -99,7 +99,7 @@ struct MainWorkspaceView: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
-                if let update = appState.availableUpdate {
+                if AppDistribution.supportsSelfUpdater, let update = appState.availableUpdate {
                     Button {
                         appState.showUpdates = true
                     } label: {
@@ -236,6 +236,7 @@ struct MainWorkspaceView: View {
                                         panel.showsHiddenFiles = true
                                         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
                                         if panel.runModal() == .OK, let url = panel.url {
+                                            SandboxBookmarkManager.shared.saveBookmark(for: url)
                                             quickKeyPath = url.path
                                         }
                                     }

@@ -34,14 +34,16 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    HStack {
-                        TextField(l10n.text(.defaultEditor), text: $appState.settings.externalEditorAppPath)
-                        Button(l10n.text(.browse)) {
-                            let panel = NSOpenPanel()
-                            panel.directoryURL = URL(fileURLWithPath: "/Applications")
-                            panel.canChooseFiles = true
-                            if panel.runModal() == .OK, let url = panel.url {
-                                appState.settings.externalEditorAppPath = url.path
+                    if !AppDistribution.isSandboxed && !AppDistribution.isAppStoreBuild {
+                        HStack {
+                            TextField(l10n.text(.defaultEditor), text: $appState.settings.externalEditorAppPath)
+                            Button(l10n.text(.browse)) {
+                                let panel = NSOpenPanel()
+                                panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                                panel.canChooseFiles = true
+                                if panel.runModal() == .OK, let url = panel.url {
+                                    appState.settings.externalEditorAppPath = url.path
+                                }
                             }
                         }
                     }
@@ -82,8 +84,20 @@ struct SettingsView: View {
 
                 // SSH Agent
                 Form {
-                    Toggle(l10n.text(.autoStartBuiltinAgent), isOn: $appState.settings.autoStartBuiltinAgent)
-                    Toggle(l10n.text(.systemAgentSection), isOn: $appState.settings.includeSystemSSHAgent)
+                    if AppDistribution.supportsExternalAgentSocket {
+                        Toggle(l10n.text(.autoStartBuiltinAgent), isOn: $appState.settings.autoStartBuiltinAgent)
+                    }
+                    if AppDistribution.supportsSystemSSHAgent {
+                        Toggle(l10n.text(.systemAgentSection), isOn: $appState.settings.includeSystemSSHAgent)
+                    }
+                    if !AppDistribution.supportsSystemSSHAgent {
+                        Text(l10n.text(.sandboxAgentNotice))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("\(l10n.text(.knownHostsLocationHint)) (\(KnownHostsManager.shared.storagePath))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
                 .formStyle(.grouped)
                 .tabItem { Label(l10n.text(.settingsAgent), systemImage: "person.badge.key") }

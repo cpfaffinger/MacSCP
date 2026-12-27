@@ -81,14 +81,17 @@ public final class AppState: ObservableObject {
         self.folders = store.folders
         self.settings = store.settings
 
-        keyAgent.includeSystemAgent = settings.includeSystemSSHAgent
+        // Restore any previously user-authorized Security-Scoped Bookmarks (Mac App Store Sandbox)
+        SandboxBookmarkManager.shared.restoreAllBookmarks()
+
+        keyAgent.includeSystemAgent = AppDistribution.supportsSystemSSHAgent && settings.includeSystemSSHAgent
         keyAgent.onChange = { [weak self] in
             Task { @MainActor in
                 self?.refreshAgentState()
             }
         }
 
-        if settings.autoStartBuiltinAgent {
+        if AppDistribution.supportsExternalAgentSocket && settings.autoStartBuiltinAgent {
             try? keyAgent.startSocketServer()
         }
         refreshAgentState()
@@ -97,12 +100,14 @@ public final class AppState: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
-        // Silent background check for newer GitHub releases
-        Task { [weak self] in
-            if let status = try? await UpdateChecker.checkForUpdates(),
-               case .updateAvailable(_, let latest) = status {
-                await MainActor.run {
-                    self?.availableUpdate = latest
+        // Silent background check for newer GitHub releases (Direct distribution builds only; disabled in Mac App Store per Guideline 2.5.2)
+        if AppDistribution.supportsSelfUpdater {
+            Task { [weak self] in
+                if let status = try? await UpdateChecker.checkForUpdates(),
+                   case .updateAvailable(_, let latest) = status {
+                    await MainActor.run {
+                        self?.availableUpdate = latest
+                    }
                 }
             }
         }
@@ -165,7 +170,7 @@ public final class AppState: ObservableObject {
 
     public func saveSettings() {
         store.settings = settings
-        keyAgent.includeSystemAgent = settings.includeSystemSSHAgent
+        keyAgent.includeSystemAgent = AppDistribution.supportsSystemSSHAgent && settings.includeSystemSSHAgent
         try? store.save()
         refreshAgentState()
     }
@@ -374,6 +379,7 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
     @Published public var localPath: String
     @Published public var localFiles: [RemoteFile] = []
     @Published public var selectedLocalIDs: Set<String> = []
+    @Published public var localAccessDenied: Bool = false
 
     @Published public var remotePath: String = "/"
     @Published public var remoteFiles: [RemoteFile] = []
@@ -480,6 +486,7 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
         let fm = FileManager.default
         let dirURL = URL(fileURLWithPath: localPath).standardizedFileURL
         localPath = dirURL.path
+        SandboxBookmarkManager.shared.ensureAccess(forPath: dirURL.path)
 
         var entries: [RemoteFile] = []
         if dirURL.path != "/" {
@@ -493,7 +500,9 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
         }
 
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
-        if let contents = try? fm.contentsOfDirectory(at: dirURL, includingPropertiesForKeys: keys, options: []) {
+        do {
+            let contents = try fm.contentsOfDirectory(at: dirURL, includingPropertiesForKeys: keys, options: [])
+            localAccessDenied = false
             var parsed: [RemoteFile] = []
             for url in contents {
                 let name = url.lastPathComponent
@@ -521,6 +530,12 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
                 return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
             }
             entries.append(contentsOf: parsed)
+        } catch {
+            let nsErr = error as NSError
+            if nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSFileReadNoPermissionError ||
+               nsErr.domain == NSPOSIXErrorDomain && (nsErr.code == Int(EACCES) || nsErr.code == Int(EPERM)) {
+                localAccessDenied = true
+            }
         }
         localFiles = entries
         selectedLocalIDs.removeAll()
@@ -528,9 +543,31 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
 
     public func navigateLocal(to path: String) {
         let expanded = (path as NSString).expandingTildeInPath
+        SandboxBookmarkManager.shared.ensureAccess(forPath: expanded)
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir), isDir.boolValue {
             localPath = expanded
+            refreshLocal()
+        } else if AppDistribution.isSandboxed || AppDistribution.isAppStoreBuild {
+            localPath = expanded
+            refreshLocal()
+        }
+    }
+
+    public func chooseLocalFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = showHiddenFiles
+        panel.prompt = LocalizationManager.shared.text(.grantFolderAccess)
+        if FileManager.default.fileExists(atPath: localPath) {
+            panel.directoryURL = URL(fileURLWithPath: localPath)
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            SandboxBookmarkManager.shared.saveBookmark(for: url)
+            localPath = url.path
+            localAccessDenied = false
             refreshLocal()
         }
     }
@@ -763,9 +800,10 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
             do {
                 try await connection.download(remotePath: file.fullPath, localPath: localEditURL.path)
                 let editorPath = appState?.settings.externalEditorAppPath ?? ""
-                if !editorPath.isEmpty && FileManager.default.fileExists(atPath: editorPath) {
+                if !AppDistribution.isSandboxed && !AppDistribution.isAppStoreBuild &&
+                   !editorPath.isEmpty && FileManager.default.fileExists(atPath: editorPath) {
                     let config = NSWorkspace.OpenConfiguration()
-                    try? await NSWorkspace.shared.open([localEditURL], withApplicationAt: URL(fileURLWithPath: editorPath), configuration: config)
+                    _ = try? await NSWorkspace.shared.open([localEditURL], withApplicationAt: URL(fileURLWithPath: editorPath), configuration: config)
                 } else {
                     NSWorkspace.shared.open(localEditURL)
                 }

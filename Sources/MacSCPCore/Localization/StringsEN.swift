@@ -281,6 +281,13 @@ public enum StringsEN {
         .deleteFolder: "Delete Folder…",
         .confirmDeleteFolderTitle: "Delete Folder?",
         .confirmDeleteFolderMessageFormat: "Delete folder \"%@\" and all %d session(s) inside it (including subfolders)? This cannot be undone.",
-        .importStatsSuccessFormat: "Imported %d session(s) (%d new, %d updated)."
+        .importStatsSuccessFormat: "Imported %d session(s) (%d new, %d updated).",
+
+        // App Store Sandbox UX
+        .chooseLocalFolder: "Choose Local Folder…",
+        .grantFolderAccess: "Grant Folder Access…",
+        .sandboxFolderAccessHint: "macOS App Sandbox requires one-time permission to browse this local folder. Select a folder to grant persistent access.",
+        .sandboxAgentNotice: "The built-in MacSCP Key Agent runs in-memory inside the App Sandbox. External macOS ssh-agent sockets are unavailable in Mac App Store builds.",
+        .knownHostsLocationHint: "Host keys are stored securely inside MacSCP's container."
     ]
 }

@@ -338,4 +338,11 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case confirmDeleteFolderTitle
     case confirmDeleteFolderMessageFormat
     case importStatsSuccessFormat
+
+    // App Store Sandbox UX
+    case chooseLocalFolder
+    case grantFolderAccess
+    case sandboxFolderAccessHint
+    case sandboxAgentNotice
+    case knownHostsLocationHint
 }

@@ -130,4 +130,33 @@ final class LocalizationAndStoreTests: XCTestCase {
         let res4 = mgr.verify(host: "hashed.local", port: 22, algorithm: "ssh-ed25519", publicKeyBlob: key2.publicKeyBlob)
         XCTAssertEqual(res4, .trusted)
     }
+
+    func testSandboxBookmarkManagerAndAppStorePaths() throws {
+        // Verify sandboxed known_hosts path resides in Application Support instead of ~/.ssh
+        let sandboxKnownHosts = KnownHostsManager.defaultKnownHostsURL(sandboxed: true)
+        XCTAssertTrue(sandboxKnownHosts.path.contains("Application Support/MacSCP/known_hosts"))
+
+        let directKnownHosts = KnownHostsManager.defaultKnownHostsURL(sandboxed: false)
+        XCTAssertTrue(directKnownHosts.path.hasSuffix("/.ssh/known_hosts"))
+
+        // Verify path prefix coverage logic
+        XCTAssertTrue(SandboxBookmarkManager.path("/Users/alice/Keys", covers: "/Users/alice/Keys/prod/id.ppk"))
+        XCTAssertTrue(SandboxBookmarkManager.path("/Users/alice/Keys", covers: "/Users/alice/Keys"))
+        XCTAssertFalse(SandboxBookmarkManager.path("/Users/alice/Keys", covers: "/Users/alice/Keys2/id.ppk"))
+
+        // Verify bookmark persistence & reload
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macscp-bm-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let storeFile = tmpDir.appendingPathComponent("bookmarks.json")
+        let mgr = SandboxBookmarkManager(storageURL: storeFile)
+        XCTAssertTrue(mgr.saveBookmark(for: tmpDir))
+        XCTAssertTrue(mgr.bookmarkedPaths.contains(tmpDir.standardizedFileURL.path))
+
+        let reloaded = SandboxBookmarkManager(storageURL: storeFile)
+        XCTAssertTrue(reloaded.bookmarkedPaths.contains(tmpDir.standardizedFileURL.path))
+        reloaded.removeAllBookmarks()
+        XCTAssertTrue(reloaded.bookmarkedPaths.isEmpty)
+    }
 }

@@ -26,35 +26,48 @@ struct KeyAgentView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 14) {
-                // Socket Daemon Controls
-                GroupBox {
-                    HStack(spacing: 12) {
-                        Circle()
-                            .fill(appState.isAgentSocketRunning ? Color.green : Color.gray)
-                            .frame(width: 10, height: 10)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(l10n.text(.agentSocketPath)) (\(appState.isAgentSocketRunning ? l10n.text(.agentRunning) : l10n.text(.agentStopped)))")
-                                .font(.caption.bold())
-                            Text(appState.keyAgent.socketPath)
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                        Spacer()
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString("export SSH_AUTH_SOCK=\"\(appState.keyAgent.socketPath)\"", forType: .string)
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                        }
-                        .help("Copy export SSH_AUTH_SOCK")
+                // Socket Daemon Controls (Direct builds) or App Sandbox Notice (MAS builds)
+                if AppDistribution.supportsExternalAgentSocket {
+                    GroupBox {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(appState.isAgentSocketRunning ? Color.green : Color.gray)
+                                .frame(width: 10, height: 10)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(l10n.text(.agentSocketPath)) (\(appState.isAgentSocketRunning ? l10n.text(.agentRunning) : l10n.text(.agentStopped)))")
+                                    .font(.caption.bold())
+                                Text(appState.keyAgent.socketPath)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                            Spacer()
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString("export SSH_AUTH_SOCK=\"\(appState.keyAgent.socketPath)\"", forType: .string)
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                            }
+                            .help("Copy export SSH_AUTH_SOCK")
 
-                        Button(appState.isAgentSocketRunning ? l10n.text(.stopAgentServer) : l10n.text(.startAgentServer)) {
-                            appState.toggleAgentServer()
+                            Button(appState.isAgentSocketRunning ? l10n.text(.stopAgentServer) : l10n.text(.startAgentServer)) {
+                                appState.toggleAgentServer()
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .padding(6)
                     }
-                    .padding(6)
+                } else {
+                    GroupBox {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .foregroundStyle(.green)
+                            Text(l10n.text(.sandboxAgentNotice))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(6)
+                    }
                 }
 
                 if let err = errorMessage {
@@ -113,29 +126,31 @@ struct KeyAgentView: View {
                     }
                 }
 
-                // macOS System ssh-agent
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(l10n.text(.systemAgentSection)).font(.headline)
-                    if appState.systemAgentIdentities.isEmpty {
-                        Text(SystemSSHAgentClient().isAvailable ? l10n.text(.noKeysLoaded) : l10n.text(.systemAgentUnavailable))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 60)
-                            .background(Color(nsColor: .controlBackgroundColor))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    } else {
-                        List(appState.systemAgentIdentities) { identity in
-                            HStack {
-                                Image(systemName: "apple.terminal").foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(identity.comment.isEmpty ? identity.algorithm : identity.comment)
-                                    Text("\(identity.algorithm) · \(identity.fingerprintSHA256)")
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(.secondary)
+                // macOS System ssh-agent (outside App Sandbox)
+                if AppDistribution.supportsSystemSSHAgent {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(l10n.text(.systemAgentSection)).font(.headline)
+                        if appState.systemAgentIdentities.isEmpty {
+                            Text(SystemSSHAgentClient().isAvailable ? l10n.text(.noKeysLoaded) : l10n.text(.systemAgentUnavailable))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 60)
+                                .background(Color(nsColor: .controlBackgroundColor))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        } else {
+                            List(appState.systemAgentIdentities) { identity in
+                                HStack {
+                                    Image(systemName: "apple.terminal").foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(identity.comment.isEmpty ? identity.algorithm : identity.comment)
+                                        Text("\(identity.algorithm) · \(identity.fingerprintSHA256)")
+                                            .font(.system(.caption2, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
+                            .frame(height: 110)
                         }
-                        .frame(height: 110)
                     }
                 }
             }
@@ -167,6 +182,7 @@ struct KeyAgentView: View {
         panel.showsHiddenFiles = true
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        SandboxBookmarkManager.shared.saveBookmark(for: url)
 
         do {
             let text = try String(contentsOf: url, encoding: .utf8)

@@ -1,5 +1,5 @@
 import Foundation
 
 public enum MacSCPVersion {
-    public static let current = "1.1.3"
+    public static let current = "1.2.0"
 }

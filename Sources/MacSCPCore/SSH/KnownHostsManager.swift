@@ -53,13 +53,21 @@ public final class KnownHostsManager: @unchecked Sendable {
     private let fileURL: URL
     private let lock = NSLock()
 
-    public init(fileURL: URL? = nil) {
-        if let fileURL {
-            self.fileURL = fileURL
-        } else {
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            self.fileURL = home.appendingPathComponent(".ssh/known_hosts")
+    public var storagePath: String { fileURL.path }
+
+    public static func defaultKnownHostsURL(sandboxed: Bool = AppDistribution.isSandboxed || AppDistribution.isAppStoreBuild) -> URL {
+        if sandboxed {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            return appSupport
+                .appendingPathComponent("MacSCP", isDirectory: true)
+                .appendingPathComponent("known_hosts")
         }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return home.appendingPathComponent(".ssh/known_hosts")
+    }
+
+    public init(fileURL: URL? = nil) {
+        self.fileURL = fileURL ?? Self.defaultKnownHostsURL()
     }
 
     public static func hostIdentifier(host: String, port: Int) -> String {

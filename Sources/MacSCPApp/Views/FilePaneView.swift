@@ -20,6 +20,8 @@ struct FilePaneView: View {
     var onEditRemote: ((RemoteFile) -> Void)? = nil
     var onChmodRemote: ((RemoteFile, UInt32) -> Void)? = nil
     var onDropFileURLs: (([URL]) -> Void)? = nil
+    var isAccessDenied: Bool = false
+    var onChooseLocalFolder: (() -> Void)? = nil
 
     @ObservedObject private var l10n = LocalizationManager.shared
     @State private var editablePath: String = ""
@@ -106,6 +108,17 @@ struct FilePaneView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
+                if !isRemote, let onChooseLocalFolder {
+                    Button {
+                        onChooseLocalFolder()
+                    } label: {
+                        Image(systemName: "folder.badge.gearshape")
+                    }
+                    .help(l10n.text(.chooseLocalFolder))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
                 TextField("Filter", text: $filterText)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 90)
@@ -116,6 +129,26 @@ struct FilePaneView: View {
 
             Divider()
 
+            if isAccessDenied, let onChooseLocalFolder {
+                VStack(spacing: 12) {
+                    Image(systemName: "lock.doc")
+                        .font(.system(size: 32))
+                        .foregroundStyle(.secondary)
+                    Text(l10n.text(.sandboxFolderAccessHint))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                    Button {
+                        onChooseLocalFolder()
+                    } label: {
+                        Label(l10n.text(.grantFolderAccess), systemImage: "folder.badge.plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(20)
+            } else {
             // File Table
             Table(filteredFiles, selection: $selection) {
                 TableColumn(l10n.text(.nameColumn)) { file in
@@ -257,6 +290,7 @@ struct FilePaneView: View {
                     if !urls.isEmpty { onDropFileURLs(urls) }
                 }
                 return true
+            }
             }
         }
         .onAppear { editablePath = currentPath }

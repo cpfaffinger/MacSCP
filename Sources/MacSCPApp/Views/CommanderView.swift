@@ -216,7 +216,9 @@ struct CommanderView: View {
                 onPrimaryTransfer: { viewModel.uploadSelectedLocal() },
                 onNewFolder: { viewModel.createLocalDirectory(name: $0) },
                 onRename: { viewModel.renameLocal(file: $0, newName: $1) },
-                onDelete: { viewModel.deleteLocal(file: $0) }
+                onDelete: { viewModel.deleteLocal(file: $0) },
+                isAccessDenied: viewModel.localAccessDenied,
+                onChooseLocalFolder: { viewModel.chooseLocalFolder() }
             )
             .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
 

@@ -326,6 +326,7 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
             // 1. Primary configured key file (.ppk v2/v3, OpenSSH, PKCS#1 PEM) loaded in RAM
             if let keyPath = profile.privateKeyPath, !keyPath.isEmpty {
                 let expanded = (keyPath as NSString).expandingTildeInPath
+                SandboxBookmarkManager.shared.ensureAccess(forPath: expanded)
                 guard FileManager.default.fileExists(atPath: expanded) else {
                     throw SSHTransportError.keyFileNotFound(path: expanded)
                 }
@@ -338,9 +339,9 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
                 lastFailureReason = "Private key rejected by server (\(Self.sessionErrorMessage(sess, fallbackCode: rc)))."
             }
 
-            // 2. Fallback: Built-in MacSCP Key Agent + system ssh-agent
+            // 2. Fallback: Built-in MacSCP Key Agent + system ssh-agent (when permitted outside sandbox)
             if tryAuthenticateBuiltinAgent(sess: sess, username: username) { return }
-            if tryAuthenticateSystemAgent(sess: sess, username: username) { return }
+            if AppDistribution.supportsSystemSSHAgent && tryAuthenticateSystemAgent(sess: sess, username: username) { return }
 
             // 3. Fallback: Password if provided
             if let pwd = password, !pwd.isEmpty {
@@ -353,12 +354,13 @@ public final class EmbeddedSSHClient: @unchecked Sendable {
             // 1. Built-in MacSCP Key Agent (in-memory PPK/OpenSSH keys)
             if tryAuthenticateBuiltinAgent(sess: sess, username: username) { return }
 
-            // 2. System macOS ssh-agent via libssh2_agent API
-            if tryAuthenticateSystemAgent(sess: sess, username: username) { return }
+            // 2. System macOS ssh-agent via libssh2_agent API (Direct builds only)
+            if AppDistribution.supportsSystemSSHAgent && tryAuthenticateSystemAgent(sess: sess, username: username) { return }
 
             // 3. Optional fallback key file if configured
             if let keyPath = profile.privateKeyPath, !keyPath.isEmpty {
                 let expanded = (keyPath as NSString).expandingTildeInPath
+                SandboxBookmarkManager.shared.ensureAccess(forPath: expanded)
                 if FileManager.default.fileExists(atPath: expanded),
                    let keyPair = try? OpenSSHKeyCodec.loadAnyPrivateKey(fromFileAt: expanded, passphrase: passphrase) {
                     let rc = try authenticateWithKeyPair(sess: sess, username: username, keyPair: keyPair)

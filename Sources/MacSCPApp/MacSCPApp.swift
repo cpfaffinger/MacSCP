@@ -13,9 +13,11 @@ struct MacSCPApplication: App {
                 .frame(minWidth: 1080, minHeight: 680)
         }
         .commands {
-            CommandGroup(after: .appInfo) {
-                Button(l10n.text(.checkForUpdates)) {
-                    appState.showUpdates = true
+            if AppDistribution.supportsSelfUpdater {
+                CommandGroup(after: .appInfo) {
+                    Button(l10n.text(.checkForUpdates)) {
+                        appState.showUpdates = true
+                    }
                 }
             }
 

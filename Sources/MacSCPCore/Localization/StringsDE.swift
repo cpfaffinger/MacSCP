@@ -281,6 +281,13 @@ public enum StringsDE {
         .deleteFolder: "Ordner löschen…",
         .confirmDeleteFolderTitle: "Ordner löschen?",
         .confirmDeleteFolderMessageFormat: "Ordner „%@“ inklusive aller %d Sitzung(en) und Unterordner unwiderruflich löschen?",
-        .importStatsSuccessFormat: "%d Sitzung(en) importiert (%d neu, %d aktualisiert)."
+        .importStatsSuccessFormat: "%d Sitzung(en) importiert (%d neu, %d aktualisiert).",
+
+        // App Store Sandbox UX
+        .chooseLocalFolder: "Lokalen Ordner wählen…",
+        .grantFolderAccess: "Ordnerzugriff gewähren…",
+        .sandboxFolderAccessHint: "Die macOS App Sandbox benötigt einmalig deine Freigabe für diesen lokalen Ordner. Wähle einen Ordner aus, um dauerhaften Zugriff zu gewähren.",
+        .sandboxAgentNotice: "Der integrierte MacSCP-Schlüsselagent läuft vollständig im Speicher innerhalb der App Sandbox. Externe macOS ssh-agent-Sockets sind in Mac-App-Store-Builds nicht verfügbar.",
+        .knownHostsLocationHint: "Host-Schlüssel werden sicher im MacSCP-Container gespeichert."
     ]
 }

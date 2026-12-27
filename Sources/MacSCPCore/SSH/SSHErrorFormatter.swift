@@ -50,6 +50,7 @@ public enum SSHErrorFormatter {
             "=== MacSCP Connection Error Report ===",
             "Timestamp: \(iso)",
             "App Version: \(MacSCPVersion.current)",
+            "Distribution: \(AppDistribution.channelDescription)",
             "SSH Engine: \(EmbeddedSSHClient.engineDescription)",
             "Session: \(profile.name) (\(profile.displayAddress))",
             "Protocol: \(profile.protocolType.rawValue)",

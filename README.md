@@ -152,6 +152,8 @@ MacSCP/
 └── Tests/MacSCPCoreTests/
 ```
 
-## License
+## License & Privacy
 
-MIT License — see [LICENSE](LICENSE).
+- MIT License — see [LICENSE](LICENSE).
+- Privacy Policy (zero tracking, zero telemetry) — see [PRIVACY.md](PRIVACY.md).
+- Mac App Store & Developer ID Notarization Guide — see [docs/APP_STORE_SUBMISSION.md](docs/APP_STORE_SUBMISSION.md).

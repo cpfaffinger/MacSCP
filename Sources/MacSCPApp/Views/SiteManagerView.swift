@@ -731,6 +731,7 @@ struct SiteManagerView: View {
         panel.showsHiddenFiles = true
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
         if panel.runModal() == .OK, let url = panel.url {
+            SandboxBookmarkManager.shared.saveBookmark(for: url)
             draft.privateKeyPath = url.path
         }
     }
