@@ -132,26 +132,96 @@ public final class SessionStore: @unchecked Sendable {
     }
 
     public func addFolder(_ folderName: String) {
-        let cleaned = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = Self.normalizeFolderPath(folderName)
         guard !cleaned.isEmpty, !folders.contains(cleaned) else { return }
         folders.append(cleaned)
         folders.sort()
         try? save()
     }
 
-    public func importSessions(_ imported: [SessionProfile]) -> Int {
+    /// Deletes a folder along with all nested subfolders, contained sessions, and their keychain credentials.
+    @discardableResult
+    public func deleteFolder(_ folderPath: String) -> Int {
+        let target = Self.normalizeFolderPath(folderPath)
+        guard !target.isEmpty else { return 0 }
+        let prefix = target + "/"
+
+        let matchingSessions = sessions.filter { s in
+            let f = Self.normalizeFolderPath(s.folder)
+            return f == target || f.hasPrefix(prefix)
+        }
+        for s in matchingSessions {
+            KeychainService.shared.deleteSecrets(for: s.id)
+        }
+        sessions.removeAll { s in
+            let f = Self.normalizeFolderPath(s.folder)
+            return f == target || f.hasPrefix(prefix)
+        }
+        folders.removeAll { f in
+            let norm = Self.normalizeFolderPath(f)
+            return norm == target || norm.hasPrefix(prefix)
+        }
+        try? save()
+        return matchingSessions.count
+    }
+
+    public struct ImportResult: Equatable, Sendable {
+        public let added: Int
+        public let updated: Int
+        public var total: Int { added + updated }
+    }
+
+    /// Imports sessions, overwriting existing sessions that match by folder + name (case-insensitive)
+    /// while preserving their existing UUID so keychain references remain intact.
+    @discardableResult
+    public func importSessionsWithStats(_ imported: [SessionProfile]) -> ImportResult {
         var added = 0
+        var updated = 0
+
         for var profile in imported {
-            profile.id = UUID()
-            if !profile.folder.isEmpty && !folders.contains(profile.folder) {
-                folders.append(profile.folder)
+            let normFolder = Self.normalizeFolderPath(profile.folder)
+            let trimmedName = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            profile.folder = normFolder
+            if !trimmedName.isEmpty {
+                profile.name = trimmedName
             }
-            sessions.append(profile)
-            added += 1
+
+            if !normFolder.isEmpty && !folders.contains(normFolder) {
+                folders.append(normFolder)
+            }
+
+            if let existingIdx = sessions.firstIndex(where: { existing in
+                Self.normalizeFolderPath(existing.folder).caseInsensitiveCompare(normFolder) == .orderedSame &&
+                existing.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(profile.name) == .orderedSame
+            }) {
+                let existing = sessions[existingIdx]
+                profile.id = existing.id
+                profile.createdAt = existing.createdAt
+                profile.lastConnectedAt = existing.lastConnectedAt
+                sessions[existingIdx] = profile
+                updated += 1
+            } else {
+                profile.id = UUID()
+                sessions.append(profile)
+                added += 1
+            }
         }
         folders.sort()
         try? save()
-        return added
+        return ImportResult(added: added, updated: updated)
+    }
+
+    public func importSessions(_ imported: [SessionProfile]) -> Int {
+        importSessionsWithStats(imported).total
+    }
+
+    public static func normalizeFolderPath(_ path: String) -> String {
+        path
+            .replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "/")
     }
 
     public func exportJSON() throws -> Data {

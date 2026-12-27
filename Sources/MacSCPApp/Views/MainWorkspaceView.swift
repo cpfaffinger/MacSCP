@@ -15,6 +15,7 @@ struct MainWorkspaceView: View {
     @State private var quickPassphrase: String = ""
     @State private var quickAuth: AuthMethodType = .privateKey
     @State private var quickProtocol: FileProtocolType = .sftpWithSCPFallback
+    @State private var folderPendingDelete: SessionFolderNode?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -158,6 +159,24 @@ struct MainWorkspaceView: View {
             HostKeyPromptView(challenge: alert.challenge) { decision in
                 appState.resolveHostKeyAlert(with: decision)
             }
+        }
+        .alert(
+            l10n.text(.confirmDeleteFolderTitle),
+            isPresented: Binding(
+                get: { folderPendingDelete != nil },
+                set: { if !$0 { folderPendingDelete = nil } }
+            ),
+            presenting: folderPendingDelete
+        ) { folder in
+            Button(l10n.text(.cancel), role: .cancel) {
+                folderPendingDelete = nil
+            }
+            Button(l10n.text(.delete), role: .destructive) {
+                appState.deleteFolder(folder.fullPath)
+                folderPendingDelete = nil
+            }
+        } message: { folder in
+            Text(l10n.format(.confirmDeleteFolderMessageFormat, folder.fullPath, folder.totalSessionCount))
         }
     }
 
@@ -306,7 +325,11 @@ struct MainWorkspaceView: View {
                     let tree = SessionFolderNode.buildTree(sessions: appState.sessions, explicitFolders: appState.folders)
                     List {
                         ForEach(tree.folders) { folderNode in
-                            DashboardFolderNodeView(node: folderNode, appState: appState)
+                            DashboardFolderNodeView(
+                                node: folderNode,
+                                appState: appState,
+                                onDeleteFolder: { folderPendingDelete = $0 }
+                            )
                         }
                         if !tree.rootSessions.isEmpty {
                             Section(l10n.text(.savedSessions)) {
@@ -617,13 +640,15 @@ private struct TabActionIconButton: View {
 private struct DashboardFolderNodeView: View {
     let node: SessionFolderNode
     @ObservedObject var appState: AppState
+    let onDeleteFolder: (SessionFolderNode) -> Void
     @ObservedObject var l10n = LocalizationManager.shared
     @State private var isExpanded: Bool = true
+    @State private var isHoveringHeader: Bool = false
 
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
             ForEach(node.subfolders) { child in
-                DashboardFolderNodeView(node: child, appState: appState)
+                DashboardFolderNodeView(node: child, appState: appState, onDeleteFolder: onDeleteFolder)
             }
             ForEach(node.sessions) { session in
                 HStack {
@@ -658,6 +683,12 @@ private struct DashboardFolderNodeView: View {
                 .onTapGesture(count: 2) {
                     appState.openCommander(for: session)
                 }
+                .contextMenu {
+                    Button(l10n.text(.connectCommander)) { appState.openCommander(for: session) }
+                    Button(l10n.text(.connectPuTTY)) { appState.openStandaloneTerminal(for: session) }
+                    Divider()
+                    Button(l10n.text(.delete), role: .destructive) { appState.deleteSession(id: session.id) }
+                }
             }
         } label: {
             HStack(spacing: 6) {
@@ -667,6 +698,19 @@ private struct DashboardFolderNodeView: View {
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer()
+                if isHoveringHeader {
+                    Button {
+                        onDeleteFolder(node)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.text(.deleteFolder))
+                }
                 Text("\(node.totalSessionCount)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -674,6 +718,17 @@ private struct DashboardFolderNodeView: View {
                     .padding(.vertical, 1)
                     .background(Color.secondary.opacity(0.14))
                     .clipShape(Capsule())
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                isHoveringHeader = hovering
+            }
+            .contextMenu {
+                Button(role: .destructive) {
+                    onDeleteFolder(node)
+                } label: {
+                    Label(l10n.text(.deleteFolder), systemImage: "trash")
+                }
             }
         }
     }

@@ -144,10 +144,23 @@ public final class AppState: ObservableObject {
         reloadStore()
     }
 
+    @discardableResult
+    public func deleteFolder(_ folderPath: String) -> Int {
+        let removed = store.deleteFolder(folderPath)
+        reloadStore()
+        return removed
+    }
+
     public func importSessions(_ profiles: [SessionProfile]) -> Int {
         let count = store.importSessions(profiles)
         reloadStore()
         return count
+    }
+
+    public func importSessionsWithStats(_ profiles: [SessionProfile]) -> SessionStore.ImportResult {
+        let result = store.importSessionsWithStats(profiles)
+        reloadStore()
+        return result
     }
 
     public func saveSettings() {

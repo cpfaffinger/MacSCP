@@ -275,6 +275,12 @@ public enum StringsEN {
         .deleteAllSessions: "Delete All…",
         .confirmDeleteAllTitle: "Delete All Saved Sessions?",
         .confirmDeleteAllMessageFormat: "Permanently delete all %d saved session(s), folders, and stored keychain credentials? This action cannot be undone.",
-        .deleteAllSuccess: "All saved sessions were deleted."
+        .deleteAllSuccess: "All saved sessions were deleted.",
+
+        // Folder Delete & Import Update Feedback
+        .deleteFolder: "Delete Folder…",
+        .confirmDeleteFolderTitle: "Delete Folder?",
+        .confirmDeleteFolderMessageFormat: "Delete folder \"%@\" and all %d session(s) inside it (including subfolders)? This cannot be undone.",
+        .importStatsSuccessFormat: "Imported %d session(s) (%d new, %d updated)."
     ]
 }

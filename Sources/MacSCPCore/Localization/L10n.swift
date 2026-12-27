@@ -332,4 +332,10 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case confirmDeleteAllTitle
     case confirmDeleteAllMessageFormat
     case deleteAllSuccess
+
+    // Folder Delete & Import Update Feedback
+    case deleteFolder
+    case confirmDeleteFolderTitle
+    case confirmDeleteFolderMessageFormat
+    case importStatsSuccessFormat
 }

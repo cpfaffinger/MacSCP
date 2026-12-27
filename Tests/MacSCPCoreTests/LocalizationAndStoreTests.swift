@@ -41,11 +41,54 @@ final class LocalizationAndStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.sessions[0].host, "db.example.com")
         XCTAssertEqual(reloaded.sessions[0].tunnels.count, 1)
 
-        // Export & import JSON
+        // Export & import JSON (re-importing matching name+folder overwrites in-place without creating duplicates)
+        let originalID = reloaded.sessions[0].id
         let jsonData = try reloaded.exportJSON()
-        let added = try reloaded.importJSON(jsonData)
-        XCTAssertEqual(added, 1)
-        XCTAssertEqual(reloaded.sessions.count, 2)
+        let importedCount = try reloaded.importJSON(jsonData)
+        XCTAssertEqual(importedCount, 1)
+        XCTAssertEqual(reloaded.sessions.count, 1)
+        XCTAssertEqual(reloaded.sessions[0].id, originalID)
+
+        // Import updated session with same name & folder -> overwrites data, plus one new session in a subfolder
+        let updatedProd = SessionProfile(
+            name: "Prod DB",
+            folder: "Production",
+            host: "db-v2.example.com",
+            port: 2223,
+            username: "dba",
+            privateKeyPath: "/Users/test/.ssh/prod-v2.ppk"
+        )
+        let nestedEU = SessionProfile(
+            name: "EU Web",
+            folder: "Production/EU",
+            host: "eu.example.com",
+            username: "deploy"
+        )
+        let otherFolder = SessionProfile(
+            name: "Staging App",
+            folder: "Staging",
+            host: "staging.example.com",
+            username: "dev"
+        )
+        let stats = reloaded.importSessionsWithStats([updatedProd, nestedEU, otherFolder])
+        XCTAssertEqual(stats.updated, 1)
+        XCTAssertEqual(stats.added, 2)
+        XCTAssertEqual(reloaded.sessions.count, 3)
+
+        let overwritten = reloaded.sessions.first(where: { $0.name == "Prod DB" })
+        XCTAssertEqual(overwritten?.id, originalID)
+        XCTAssertEqual(overwritten?.host, "db-v2.example.com")
+        XCTAssertEqual(overwritten?.port, 2223)
+        XCTAssertEqual(overwritten?.privateKeyPath, "/Users/test/.ssh/prod-v2.ppk")
+
+        // Delete entire "Production" folder (must remove both "Production" and nested "Production/EU" sessions)
+        let deletedCount = reloaded.deleteFolder("Production")
+        XCTAssertEqual(deletedCount, 2)
+        XCTAssertEqual(reloaded.sessions.count, 1)
+        XCTAssertEqual(reloaded.sessions[0].name, "Staging App")
+        XCTAssertFalse(reloaded.folders.contains("Production"))
+        XCTAssertFalse(reloaded.folders.contains("Production/EU"))
+        XCTAssertTrue(reloaded.folders.contains("Staging"))
 
         // Delete all saved sessions & folders
         reloaded.deleteAllSessions()

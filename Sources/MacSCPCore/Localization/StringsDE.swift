@@ -275,6 +275,12 @@ public enum StringsDE {
         .deleteAllSessions: "Alle löschen…",
         .confirmDeleteAllTitle: "Alle gespeicherten Sitzungen löschen?",
         .confirmDeleteAllMessageFormat: "Alle %d gespeicherten Sitzungen, Ordner und Keychain-Zugangsdaten unwiderruflich löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.",
-        .deleteAllSuccess: "Alle gespeicherten Sitzungen wurden gelöscht."
+        .deleteAllSuccess: "Alle gespeicherten Sitzungen wurden gelöscht.",
+
+        // Folder Delete & Import Update Feedback
+        .deleteFolder: "Ordner löschen…",
+        .confirmDeleteFolderTitle: "Ordner löschen?",
+        .confirmDeleteFolderMessageFormat: "Ordner „%@“ inklusive aller %d Sitzung(en) und Unterordner unwiderruflich löschen?",
+        .importStatsSuccessFormat: "%d Sitzung(en) importiert (%d neu, %d aktualisiert)."
     ]
 }

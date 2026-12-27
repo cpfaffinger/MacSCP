@@ -86,9 +86,11 @@ struct SessionFolderDisclosureView: View {
     let onConnectPuTTY: (SessionProfile) -> Void
     let onDuplicate: (SessionProfile) -> Void
     let onDelete: (SessionProfile) -> Void
+    let onDeleteFolder: (SessionFolderNode) -> Void
 
     @ObservedObject private var l10n = LocalizationManager.shared
     @State private var isExpanded: Bool = true
+    @State private var isHoveringHeader: Bool = false
 
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
@@ -99,7 +101,8 @@ struct SessionFolderDisclosureView: View {
                     onConnectCommander: onConnectCommander,
                     onConnectPuTTY: onConnectPuTTY,
                     onDuplicate: onDuplicate,
-                    onDelete: onDelete
+                    onDelete: onDelete,
+                    onDeleteFolder: onDeleteFolder
                 )
             }
             ForEach(node.sessions) { session in
@@ -113,6 +116,19 @@ struct SessionFolderDisclosureView: View {
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer()
+                if isHoveringHeader {
+                    Button {
+                        onDeleteFolder(node)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.text(.deleteFolder))
+                }
                 Text("\(node.totalSessionCount)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -120,6 +136,17 @@ struct SessionFolderDisclosureView: View {
                     .padding(.vertical, 1)
                     .background(Color.secondary.opacity(0.14))
                     .clipShape(Capsule())
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                isHoveringHeader = hovering
+            }
+            .contextMenu {
+                Button(role: .destructive) {
+                    onDeleteFolder(node)
+                } label: {
+                    Label(l10n.text(.deleteFolder), systemImage: "trash")
+                }
             }
         }
     }
@@ -181,6 +208,7 @@ struct SiteManagerView: View {
     @State private var showNewFolderSheet = false
     @State private var newFolderText = ""
     @State private var showDeleteAllConfirm = false
+    @State private var folderPendingDelete: SessionFolderNode?
 
     private var filteredSessions: [SessionProfile] {
         if searchText.isEmpty { return appState.sessions }
@@ -266,6 +294,9 @@ struct SiteManagerView: View {
                                 onDelete: { s in
                                     appState.deleteSession(id: s.id)
                                     if selectedID == s.id { selectedID = nil }
+                                },
+                                onDeleteFolder: { folder in
+                                    folderPendingDelete = folder
                                 }
                             )
                         }
@@ -416,8 +447,8 @@ struct SiteManagerView: View {
             ImportMigrationWizardView(
                 payload: payload,
                 onImport: { migrated in
-                    let count = appState.importSessions(migrated)
-                    importFeedback = l10n.format(.importSuccessFormat, count)
+                    let stats = appState.importSessionsWithStats(migrated)
+                    importFeedback = l10n.format(.importStatsSuccessFormat, stats.total, stats.added, stats.updated)
                     pendingImport = nil
                     if let first = appState.sessions.last {
                         selectSession(first)
@@ -440,6 +471,31 @@ struct SiteManagerView: View {
             }
         } message: {
             Text(l10n.format(.confirmDeleteAllMessageFormat, appState.sessions.count))
+        }
+        .alert(
+            l10n.text(.confirmDeleteFolderTitle),
+            isPresented: Binding(
+                get: { folderPendingDelete != nil },
+                set: { if !$0 { folderPendingDelete = nil } }
+            ),
+            presenting: folderPendingDelete
+        ) { folder in
+            Button(l10n.text(.cancel), role: .cancel) {
+                folderPendingDelete = nil
+            }
+            Button(l10n.text(.delete), role: .destructive) {
+                let targetPath = folder.fullPath
+                appState.deleteFolder(targetPath)
+                if let sel = selectedID, !appState.sessions.contains(where: { $0.id == sel }) {
+                    selectedID = nil
+                    draft = SessionProfile(terminalSettings: appState.settings.defaultTerminalSettings)
+                    draftPassword = ""
+                    draftPassphrase = ""
+                }
+                folderPendingDelete = nil
+            }
+        } message: { folder in
+            Text(l10n.format(.confirmDeleteFolderMessageFormat, folder.fullPath, folder.totalSessionCount))
         }
     }
 
