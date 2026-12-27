@@ -377,13 +377,16 @@ struct PuTTYTerminalView: View {
                     Spacer()
                     Button {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(err, forType: .string)
+                        NSPasteboard.general.setString(viewModel.errorReport ?? err, forType: .string)
                     } label: {
                         Label(l10n.text(.copyError), systemImage: "doc.on.doc")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    Button(l10n.text(.close)) { viewModel.errorMessage = nil }
+                    Button(l10n.text(.close)) {
+                        viewModel.errorMessage = nil
+                        viewModel.errorReport = nil
+                    }
                         .buttonStyle(.borderless)
                         .font(.caption)
                 }

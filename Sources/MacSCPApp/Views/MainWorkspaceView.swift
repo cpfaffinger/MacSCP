@@ -16,6 +16,8 @@ struct MainWorkspaceView: View {
     @State private var quickAuth: AuthMethodType = .privateKey
     @State private var quickProtocol: FileProtocolType = .sftpWithSCPFallback
     @State private var folderPendingDelete: SessionFolderNode?
+    @State private var dashboardSearchText: String = ""
+    @FocusState private var isDashboardListFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -180,55 +182,234 @@ struct MainWorkspaceView: View {
         }
     }
 
+    private var filteredDashboardSessions: [SessionProfile] {
+        let q = dashboardSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return appState.sessions }
+        return appState.sessions.filter {
+            $0.name.localizedCaseInsensitiveContains(q) ||
+            $0.host.localizedCaseInsensitiveContains(q) ||
+            $0.username.localizedCaseInsensitiveContains(q) ||
+            $0.folder.localizedCaseInsensitiveContains(q)
+        }
+    }
+
     private var welcomeDashboard: some View {
-        HSplitView {
-            // Left: Quick Connect Card
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "externaldrive.connected.to.line.below.fill")
-                            .font(.system(size: 36))
-                            .foregroundStyle(Color.accentColor)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("MacSCP")
-                                .font(.largeTitle.bold())
-                            Text("Native WinSCP Commander + PuTTY Terminal + PuTTYgen + Pageant for macOS")
-                                .font(.subheadline)
+        let visibleFolders = dashboardSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? appState.folders : []
+        let tree = SessionFolderNode.buildTree(sessions: filteredDashboardSessions, explicitFolders: visibleFolders)
+        let flatSessions = SessionFolderNode.flattenTree(folders: tree.folders, rootSessions: tree.rootSessions)
+        let selectedSession = flatSessions.first(where: { $0.id == appState.selectedDashboardSessionID }) ?? flatSessions.first
+
+        return HSplitView {
+            // LEFT (~2/3): Primary Saved Sessions Browser (Key Feature) with Full Keyboard Navigation
+            VStack(alignment: .leading, spacing: 0) {
+                // Header with Title, Search & Site Manager shortcut
+                HStack(spacing: 12) {
+                    Image(systemName: "externaldrive.connected.to.line.below.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 8) {
+                            Text(l10n.text(.savedSessions))
+                                .font(.title3.bold())
+                            Text("\(appState.sessions.count)")
+                                .font(.caption.bold())
                                 .foregroundStyle(.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.secondary.opacity(0.14))
+                                .clipShape(Capsule())
                         }
+                        Text("WinSCP Commander + PuTTY Terminal · Embedded libssh2")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
 
-                    GroupBox(l10n.text(.quickConnect)) {
-                        VStack(spacing: 10) {
-                            HStack {
-                                Picker(l10n.text(.protocolLabel), selection: $quickProtocol) {
-                                    ForEach(FileProtocolType.allCases) { p in
-                                        Text(l10n.text(p.localizationKey)).tag(p)
-                                    }
-                                }
-                                Picker(l10n.text(.authMethod), selection: $quickAuth) {
-                                    ForEach(AuthMethodType.allCases) { a in
-                                        Text(l10n.text(a.localizationKey)).tag(a)
+                    Spacer()
+
+                    TextField(l10n.text(.searchSessions), text: $dashboardSearchText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 210)
+                        .onSubmit {
+                            if let target = selectedSession {
+                                appState.openCommander(for: target)
+                            }
+                        }
+
+                    Button {
+                        appState.showSiteManager = true
+                    } label: {
+                        Label(l10n.text(.siteManager), systemImage: "server.rack")
+                    }
+                    .controlSize(.regular)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Color(nsColor: .windowBackgroundColor))
+
+                Divider()
+
+                if appState.sessions.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "server.rack")
+                            .font(.system(size: 38))
+                            .foregroundStyle(.secondary)
+                        Text(l10n.text(.noSessionSelected))
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            appState.showSiteManager = true
+                        } label: {
+                            Label(l10n.text(.siteManager), systemImage: "plus")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollViewReader { scrollProxy in
+                        List {
+                            ForEach(tree.folders) { folderNode in
+                                DashboardFolderNodeView(
+                                    node: folderNode,
+                                    appState: appState,
+                                    selectedID: $appState.selectedDashboardSessionID,
+                                    onDeleteFolder: { folderPendingDelete = $0 }
+                                )
+                            }
+                            if !tree.rootSessions.isEmpty {
+                                Section(l10n.text(.savedSessions)) {
+                                    ForEach(tree.rootSessions) { session in
+                                        dashboardSessionRow(session)
+                                            .id(session.id)
                                     }
                                 }
                             }
+                        }
+                        .listStyle(.inset)
+                        .focused($isDashboardListFocused)
+                        .focusable()
+                        .onKeyPress(.upArrow) {
+                            moveDashboardSelection(in: flatSessions, delta: -1, scrollProxy: scrollProxy)
+                            return .handled
+                        }
+                        .onKeyPress(.downArrow) {
+                            moveDashboardSelection(in: flatSessions, delta: 1, scrollProxy: scrollProxy)
+                            return .handled
+                        }
+                        .onKeyPress(.return) {
+                            if let target = selectedSession {
+                                appState.openCommander(for: target)
+                                return .handled
+                            }
+                            return .ignored
+                        }
+                        .onAppear {
+                            if appState.selectedDashboardSessionID == nil, let first = flatSessions.first {
+                                appState.selectedDashboardSessionID = first.id
+                            }
+                            DispatchQueue.main.async {
+                                isDashboardListFocused = true
+                            }
+                        }
+                        .onChange(of: dashboardSearchText) { _, _ in
+                            if let sel = appState.selectedDashboardSessionID,
+                               !flatSessions.contains(where: { $0.id == sel }) {
+                                appState.selectedDashboardSessionID = flatSessions.first?.id
+                            } else if appState.selectedDashboardSessionID == nil {
+                                appState.selectedDashboardSessionID = flatSessions.first?.id
+                            }
+                        }
+                    }
+                }
 
-                            HStack {
+                Divider()
+
+                // Bottom Action & Keyboard Shortcut Bar for Selected Saved Session
+                HStack(spacing: 10) {
+                    if let target = selectedSession {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(target.name)
+                                .font(.callout.weight(.semibold))
+                                .lineLimit(1)
+                            Text(target.displayAddress)
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Text(l10n.text(.noSessionSelected))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Text("↑↓ · ⏎ SFTP/SCP · ⌘P PuTTY")
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.secondary.opacity(0.10))
+                        .clipShape(Capsule())
+
+                    Button {
+                        if let target = selectedSession {
+                            appState.openStandaloneTerminal(for: target)
+                        }
+                    } label: {
+                        Label(l10n.text(.connectPuTTY), systemImage: "terminal")
+                    }
+                    .disabled(selectedSession == nil)
+                    .help("\(l10n.text(.connectPuTTY)) (⌘P)")
+
+                    Button {
+                        if let target = selectedSession {
+                            appState.openCommander(for: target)
+                        }
+                    } label: {
+                        Label(l10n.text(.connectCommander), systemImage: "rectangle.split.2x1")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selectedSession == nil)
+                    .help("\(l10n.text(.connectCommander)) (⏎)")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color(nsColor: .windowBackgroundColor))
+            }
+            .frame(minWidth: 560, idealWidth: 720, maxWidth: .infinity)
+
+            // RIGHT (~1/3): Compact Quick Connect & Tools Sidebar
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    GroupBox(l10n.text(.quickConnect)) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Picker(l10n.text(.protocolLabel), selection: $quickProtocol) {
+                                ForEach(FileProtocolType.allCases) { p in
+                                    Text(l10n.text(p.localizationKey)).tag(p)
+                                }
+                            }
+                            Picker(l10n.text(.authMethod), selection: $quickAuth) {
+                                ForEach(AuthMethodType.allCases) { a in
+                                    Text(l10n.text(a.localizationKey)).tag(a)
+                                }
+                            }
+
+                            HStack(spacing: 6) {
                                 TextField(l10n.text(.hostName), text: $quickHost)
                                     .textFieldStyle(.roundedBorder)
                                 TextField(l10n.text(.port), value: $quickPort, format: .number)
                                     .textFieldStyle(.roundedBorder)
-                                    .frame(width: 72)
-                                TextField(l10n.text(.username), text: $quickUser)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 150)
+                                    .frame(width: 64)
                             }
+
+                            TextField(l10n.text(.username), text: $quickUser)
+                                .textFieldStyle(.roundedBorder)
 
                             if quickAuth == .password || quickAuth == .keyboardInteractive {
                                 SecureField(l10n.text(.password), text: $quickPassword)
                                     .textFieldStyle(.roundedBorder)
                             } else if quickAuth == .privateKey {
-                                HStack {
+                                HStack(spacing: 6) {
                                     TextField(l10n.text(.privateKeyFile), text: $quickKeyPath)
                                         .textFieldStyle(.roundedBorder)
                                     Button(l10n.text(.browse)) {
@@ -240,16 +421,18 @@ struct MainWorkspaceView: View {
                                             quickKeyPath = url.path
                                         }
                                     }
+                                    .controlSize(.small)
                                 }
                                 SecureField(l10n.text(.passphrase), text: $quickPassphrase)
                                     .textFieldStyle(.roundedBorder)
                             }
 
-                            HStack(spacing: 10) {
+                            VStack(spacing: 6) {
                                 Button {
                                     connectQuick(asTerminalOnly: false)
                                 } label: {
                                     Label(l10n.text(.connectCommander), systemImage: "rectangle.split.2x1")
+                                        .frame(maxWidth: .infinity)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(quickHost.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -258,127 +441,124 @@ struct MainWorkspaceView: View {
                                     connectQuick(asTerminalOnly: true)
                                 } label: {
                                     Label(l10n.text(.connectPuTTY), systemImage: "terminal")
+                                        .frame(maxWidth: .infinity)
                                 }
                                 .disabled(quickHost.trimmingCharacters(in: .whitespaces).isEmpty)
-
-                                Spacer()
-
-                                Button {
-                                    appState.showSiteManager = true
-                                } label: {
-                                    Label(l10n.text(.siteManager), systemImage: "server.rack")
-                                }
                             }
                             .padding(.top, 4)
                         }
-                        .padding(10)
+                        .padding(8)
                     }
 
-                    // Tools Row
-                    HStack(spacing: 12) {
+                    // Compact Tools Stack
+                    VStack(spacing: 8) {
                         toolCard(
                             title: l10n.text(.puttyGen),
-                            subtitle: "Ed25519 / ECDSA / RSA · .ppk v2/v3 ↔ OpenSSH",
+                            subtitle: "Ed25519 / ECDSA / RSA · .ppk ↔ OpenSSH",
                             icon: "key.fill"
                         ) {
                             appState.showPuTTYgen = true
                         }
                         toolCard(
                             title: l10n.text(.keyAgent),
-                            subtitle: "\(appState.builtinAgentIdentities.count) loaded · macOS ssh-agent",
+                            subtitle: AppDistribution.supportsSystemSSHAgent
+                                ? "\(appState.builtinAgentIdentities.count) loaded · macOS ssh-agent"
+                                : "\(appState.builtinAgentIdentities.count) loaded (in-memory)",
                             icon: "person.badge.key.fill"
                         ) {
                             appState.showKeyAgent = true
                         }
                     }
                 }
-                .padding(28)
+                .padding(14)
             }
-            .frame(minWidth: 520)
+            .frame(minWidth: 300, idealWidth: 345, maxWidth: 410)
+        }
+    }
 
-            // Right: Saved Sessions Quick-Launch Sidebar
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text(l10n.text(.savedSessions)).font(.headline)
-                    Spacer()
-                    Button {
-                        appState.showSiteManager = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .buttonStyle(.borderless)
-                }
-                .padding(12)
-
-                Divider()
-
-                if appState.sessions.isEmpty {
-                    VStack(spacing: 10) {
-                        Text(l10n.text(.noSessionSelected))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button(l10n.text(.siteManager)) {
-                            appState.showSiteManager = true
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    let tree = SessionFolderNode.buildTree(sessions: appState.sessions, explicitFolders: appState.folders)
-                    List {
-                        ForEach(tree.folders) { folderNode in
-                            DashboardFolderNodeView(
-                                node: folderNode,
-                                appState: appState,
-                                onDeleteFolder: { folderPendingDelete = $0 }
-                            )
-                        }
-                        if !tree.rootSessions.isEmpty {
-                            Section(l10n.text(.savedSessions)) {
-                                ForEach(tree.rootSessions) { session in
-                                    dashboardSessionRow(session)
-                                }
-                            }
-                        }
-                    }
-                    .listStyle(.sidebar)
-                }
-            }
-            .frame(minWidth: 260, idealWidth: 320, maxWidth: 400)
+    private func moveDashboardSelection(in list: [SessionProfile], delta: Int, scrollProxy: ScrollViewProxy) {
+        guard !list.isEmpty else { return }
+        let next: SessionProfile
+        if let sel = appState.selectedDashboardSessionID,
+           let idx = list.firstIndex(where: { $0.id == sel }) {
+            let clamped = max(0, min(list.count - 1, idx + delta))
+            next = list[clamped]
+        } else {
+            next = list[0]
+        }
+        appState.selectedDashboardSessionID = next.id
+        withAnimation(.easeOut(duration: 0.12)) {
+            scrollProxy.scrollTo(next.id, anchor: .center)
         }
     }
 
     private func dashboardSessionRow(_ session: SessionProfile) -> some View {
-        HStack {
+        let isSelected = appState.selectedDashboardSessionID == session.id
+        return HStack(spacing: 10) {
+            Image(systemName: session.protocolType == .sshOnly ? "terminal" : "server.rack")
+                .font(.callout)
+                .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                .frame(width: 20)
+
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.name).font(.callout).lineLimit(1)
+                Text(session.name)
+                    .font(.callout.weight(isSelected ? .semibold : .regular))
+                    .lineLimit(1)
                 Text(session.displayAddress)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
                     .lineLimit(1)
             }
+
             Spacer()
+
+            Text(session.protocolType == .sshOnly ? "SSH" : (session.protocolType == .scp ? "SCP" : "SFTP"))
+                .font(.caption2.bold())
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(isSelected ? Color.white.opacity(0.22) : Color.secondary.opacity(0.14))
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                .clipShape(Capsule())
+
             Button {
+                appState.selectedDashboardSessionID = session.id
                 appState.openCommander(for: session)
             } label: {
                 Image(systemName: "rectangle.split.2x1")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help(l10n.text(.connectCommander))
+            .help("\(l10n.text(.connectCommander)) (⏎)")
 
             Button {
+                appState.selectedDashboardSessionID = session.id
                 appState.openStandaloneTerminal(for: session)
             } label: {
                 Image(systemName: "terminal")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help(l10n.text(.connectPuTTY))
+            .help("\(l10n.text(.connectPuTTY)) (⌘P)")
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 5)
+        .padding(.horizontal, 8)
+        .background(isSelected ? Color.accentColor : Color.clear)
+        .foregroundStyle(isSelected ? Color.white : Color.primary)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
+            appState.selectedDashboardSessionID = session.id
             appState.openCommander(for: session)
+        }
+        .onTapGesture {
+            appState.selectedDashboardSessionID = session.id
+            isDashboardListFocused = true
+        }
+        .contextMenu {
+            Button(l10n.text(.connectCommander)) { appState.openCommander(for: session) }
+            Button(l10n.text(.connectPuTTY)) { appState.openStandaloneTerminal(for: session) }
+            Divider()
+            Button(l10n.text(.delete), role: .destructive) { appState.deleteSession(id: session.id) }
         }
     }
 
@@ -641,6 +821,7 @@ private struct TabActionIconButton: View {
 private struct DashboardFolderNodeView: View {
     let node: SessionFolderNode
     @ObservedObject var appState: AppState
+    @Binding var selectedID: UUID?
     let onDeleteFolder: (SessionFolderNode) -> Void
     @ObservedObject var l10n = LocalizationManager.shared
     @State private var isExpanded: Bool = true
@@ -649,40 +830,74 @@ private struct DashboardFolderNodeView: View {
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
             ForEach(node.subfolders) { child in
-                DashboardFolderNodeView(node: child, appState: appState, onDeleteFolder: onDeleteFolder)
+                DashboardFolderNodeView(
+                    node: child,
+                    appState: appState,
+                    selectedID: $selectedID,
+                    onDeleteFolder: onDeleteFolder
+                )
             }
             ForEach(node.sessions) { session in
-                HStack {
+                let isSelected = selectedID == session.id
+                HStack(spacing: 10) {
+                    Image(systemName: session.protocolType == .sshOnly ? "terminal" : "server.rack")
+                        .font(.callout)
+                        .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                        .frame(width: 20)
+
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(session.name).font(.callout).lineLimit(1)
+                        Text(session.name)
+                            .font(.callout.weight(isSelected ? .semibold : .regular))
+                            .lineLimit(1)
                         Text(session.displayAddress)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
                             .lineLimit(1)
                     }
+
                     Spacer()
+
+                    Text(session.protocolType == .sshOnly ? "SSH" : (session.protocolType == .scp ? "SCP" : "SFTP"))
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(isSelected ? Color.white.opacity(0.22) : Color.secondary.opacity(0.14))
+                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                        .clipShape(Capsule())
+
                     Button {
+                        selectedID = session.id
                         appState.openCommander(for: session)
                     } label: {
                         Image(systemName: "rectangle.split.2x1")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help(l10n.text(.connectCommander))
+                    .help("\(l10n.text(.connectCommander)) (⏎)")
 
                     Button {
+                        selectedID = session.id
                         appState.openStandaloneTerminal(for: session)
                     } label: {
                         Image(systemName: "terminal")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help(l10n.text(.connectPuTTY))
+                    .help("\(l10n.text(.connectPuTTY)) (⌘P)")
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 5)
+                .padding(.horizontal, 8)
+                .background(isSelected ? Color.accentColor : Color.clear)
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
+                .id(session.id)
                 .onTapGesture(count: 2) {
+                    selectedID = session.id
                     appState.openCommander(for: session)
+                }
+                .onTapGesture {
+                    selectedID = session.id
                 }
                 .contextMenu {
                     Button(l10n.text(.connectCommander)) { appState.openCommander(for: session) }

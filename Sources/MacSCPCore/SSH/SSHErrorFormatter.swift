@@ -43,7 +43,8 @@ public enum SSHErrorFormatter {
     public static func fullDiagnosticReport(
         error: Error,
         profile: SessionProfile,
-        recentLogs: [SessionLogEntry]
+        recentLogs: [SessionLogEntry],
+        stackTrace: [String] = Thread.callStackSymbols
     ) -> String {
         let iso = ISO8601DateFormatter().string(from: Date())
         var lines: [String] = [
@@ -71,6 +72,13 @@ public enum SSHErrorFormatter {
             lines.append("--- Recent Session Log ---")
             for entry in recentLogs.suffix(30) {
                 lines.append("[\(entry.level.rawValue)] \(entry.message)")
+            }
+        }
+        if !stackTrace.isEmpty {
+            lines.append("")
+            lines.append("--- Stack Trace ---")
+            for frame in stackTrace.prefix(35) {
+                lines.append(frame)
             }
         }
         return lines.joined(separator: "\n")

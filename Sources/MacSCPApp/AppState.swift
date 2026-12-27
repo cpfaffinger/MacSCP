@@ -47,6 +47,7 @@ public final class AppState: ObservableObject {
 
     @Published public var tabs: [WorkspaceTabKind] = []
     @Published public var activeTabID: UUID?
+    @Published public var selectedDashboardSessionID: UUID?
 
     @Published public var showSiteManager: Bool = false
     @Published public var showPuTTYgen: Bool = false
@@ -260,24 +261,36 @@ public final class AppState: ObservableObject {
     }
 
     public var canOpenTerminalForActiveTab: Bool {
-        guard let activeID = activeTabID,
-              let tab = tabs.first(where: { $0.id == activeID }) else { return false }
-        switch tab {
-        case .commander(let vm):
-            return vm.connectionState == .connected
-        case .terminal(let vm):
-            return vm.isConnected
+        if let activeID = activeTabID,
+           let tab = tabs.first(where: { $0.id == activeID }) {
+            switch tab {
+            case .commander(let vm):
+                return vm.connectionState == .connected
+            case .terminal(let vm):
+                return vm.isConnected
+            }
         }
+        // On the start screen (no active tab), allow ⌘P to launch PuTTY for the selected saved session
+        if let selID = selectedDashboardSessionID {
+            return sessions.contains(where: { $0.id == selID })
+        }
+        return false
     }
 
     public func openTerminalForActiveCommander() {
-        guard let activeID = activeTabID,
-              let tab = tabs.first(where: { $0.id == activeID }) else { return }
-        switch tab {
-        case .commander(let vm):
-            vm.openFullPuTTYTab()
-        case .terminal(let vm):
-            vm.duplicateTerminal()
+        if let activeID = activeTabID,
+           let tab = tabs.first(where: { $0.id == activeID }) {
+            switch tab {
+            case .commander(let vm):
+                vm.openFullPuTTYTab()
+            case .terminal(let vm):
+                vm.duplicateTerminal()
+            }
+            return
+        }
+        if let selID = selectedDashboardSessionID,
+           let session = sessions.first(where: { $0.id == selID }) {
+            openStandaloneTerminal(for: session)
         }
     }
 
@@ -865,6 +878,7 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
     @Published public var isConnected: Bool = false
     @Published public var isConnecting: Bool = false
     @Published public var errorMessage: String?
+    @Published public var errorReport: String?
     @Published public var terminalSettings: PuTTYTerminalSettings
     @Published public var isLogging: Bool = false
 
@@ -907,12 +921,17 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
         self.lastPassword = password
         self.lastPassphrase = passphrase
         self.errorMessage = nil
+        self.errorReport = nil
         self.isConnecting = true
         defer { self.isConnecting = false }
 
         var sshProfile = profile
         sshProfile.protocolType = .sshOnly
         let conn = SSHConnectionSession(profile: sshProfile)
+        let logBuffer = SessionLogBuffer()
+        conn.onLog = { entry in
+            logBuffer.append(entry)
+        }
         self.ownedConnection = conn
 
         let hostAppState = self.appState
@@ -925,6 +944,11 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
         } catch {
             let short = SSHErrorFormatter.shortDescription(error)
             errorMessage = short
+            errorReport = SSHErrorFormatter.fullDiagnosticReport(
+                error: error,
+                profile: sshProfile,
+                recentLogs: logBuffer.snapshot()
+            )
             isConnected = false
             onDataReceived?(Data("\r\n\u{1B}[31mConnection failed: \(short)\u{1B}[0m\r\n".utf8))
         }
@@ -1042,5 +1066,18 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
             await owned.disconnect()
             ownedConnection = nil
         }
+    }
+}
+
+private final class SessionLogBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [SessionLogEntry] = []
+
+    func append(_ entry: SessionLogEntry) {
+        lock.withLock { entries.append(entry) }
+    }
+
+    func snapshot() -> [SessionLogEntry] {
+        lock.withLock { entries }
     }
 }

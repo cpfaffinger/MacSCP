@@ -15,6 +15,14 @@ struct SessionFolderNode: Identifiable {
         sessions.count + subfolders.reduce(0) { $0 + $1.totalSessionCount }
     }
 
+    var flattenedSessions: [SessionProfile] {
+        subfolders.flatMap(\.flattenedSessions) + sessions
+    }
+
+    static func flattenTree(folders: [SessionFolderNode], rootSessions: [SessionProfile]) -> [SessionProfile] {
+        folders.flatMap(\.flattenedSessions) + rootSessions
+    }
+
     static func buildTree(sessions: [SessionProfile], explicitFolders: [String]) -> (rootSessions: [SessionProfile], folders: [SessionFolderNode]) {
         class Builder {
             let name: String
@@ -279,6 +287,7 @@ struct SiteManagerView: View {
                         .padding(8)
 
                     let tree = folderTree
+                    let flatList = SessionFolderNode.flattenTree(folders: tree.folders, rootSessions: tree.rootSessions)
                     List {
                         ForEach(tree.folders) { folderNode in
                             SessionFolderDisclosureView(
@@ -310,6 +319,22 @@ struct SiteManagerView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    .focusable()
+                    .onKeyPress(.upArrow) {
+                        moveSelection(in: flatList, delta: -1)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        moveSelection(in: flatList, delta: 1)
+                        return .handled
+                    }
+                    .onKeyPress(.return) {
+                        if let sel = selectedID, let found = flatList.first(where: { $0.id == sel }) {
+                            appState.openCommander(for: found)
+                            return .handled
+                        }
+                        return .ignored
+                    }
 
                     Divider()
 
@@ -399,6 +424,8 @@ struct SiteManagerView: View {
                         } label: {
                             Label(l10n.text(.connectPuTTY), systemImage: "terminal")
                         }
+                        .keyboardShortcut("p", modifiers: [.command])
+                        .help("\(l10n.text(.connectPuTTY)) (⌘P)")
                         .disabled(draft.host.trimmingCharacters(in: .whitespaces).isEmpty)
 
                         Button {
@@ -412,6 +439,7 @@ struct SiteManagerView: View {
                             Label(l10n.text(.connectCommander), systemImage: "rectangle.split.2x1")
                         }
                         .buttonStyle(.borderedProminent)
+                        .help("\(l10n.text(.connectCommander)) (⏎)")
                         .disabled(draft.host.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     .padding(12)
@@ -694,6 +722,16 @@ struct SiteManagerView: View {
     }
 
     // MARK: - Actions
+
+    private func moveSelection(in list: [SessionProfile], delta: Int) {
+        guard !list.isEmpty else { return }
+        if let sel = selectedID, let idx = list.firstIndex(where: { $0.id == sel }) {
+            let nextIdx = max(0, min(list.count - 1, idx + delta))
+            selectSession(list[nextIdx])
+        } else {
+            selectSession(list[0])
+        }
+    }
 
     private func selectSession(_ profile: SessionProfile) {
         selectedID = profile.id

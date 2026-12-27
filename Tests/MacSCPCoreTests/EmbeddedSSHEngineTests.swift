@@ -58,5 +58,6 @@ final class EmbeddedSSHEngineTests: XCTestCase {
         XCTAssertTrue(report.contains("Embedded libssh2"))
         XCTAssertTrue(report.contains("App Version: \(MacSCPVersion.current)"))
         XCTAssertTrue(report.contains("Authentication failed: Key rejected"))
+        XCTAssertTrue(report.contains("--- Stack Trace ---"))
     }
 }
