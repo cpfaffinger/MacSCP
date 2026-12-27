@@ -83,6 +83,16 @@ struct MainWorkspaceView: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
+                if let update = appState.availableUpdate {
+                    Button {
+                        appState.showUpdates = true
+                    } label: {
+                        Label("v\(update.version.description)", systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+                    .help(l10n.text(.updateAvailableTitle))
+                }
+
                 Button {
                     appState.showPuTTYgen = true
                 } label: {
@@ -125,6 +135,9 @@ struct MainWorkspaceView: View {
         }
         .sheet(isPresented: $appState.showSettings) {
             SettingsView(appState: appState)
+        }
+        .sheet(isPresented: $appState.showUpdates) {
+            UpdateSheetView(appState: appState)
         }
         .sheet(item: $appState.pendingHostKeyAlert) { alert in
             HostKeyPromptView(challenge: alert.challenge) { decision in

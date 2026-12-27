@@ -46,14 +46,42 @@ Built natively in Swift for Apple Silicon & macOS — **no Electron, no external
 
 ---
 
-## Requirements
+## Installation & Updates
 
-- macOS 15.0 or later
-- Xcode 16+ / Swift 6.0+
+### Option 1: One-Line Installer / Updater (Recommended)
+
+Install or update MacSCP directly to `/Applications/MacSCP.app` (with automatic SHA-256 verification):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cpfaffinger/MacSCP/main/scripts/install.sh | bash
+```
+
+### Option 2: macOS Installer Packages (GitHub Releases)
+
+Download the latest release from [GitHub Releases](https://github.com/cpfaffinger/MacSCP/releases/latest):
+
+- **`.dmg` Disk Image** (`MacSCP-<version>-arm64.dmg`): Open and drag **MacSCP.app** into **Applications**.
+- **`.pkg` macOS Installer** (`MacSCP-<version>-arm64.pkg`): Double-click to install or upgrade in `/Applications`.
+
+> **First launch note (unsigned open-source build):** Because the app is ad-hoc signed without a paid Apple Developer notarization certificate, macOS Gatekeeper may ask for confirmation on first open. Either run the one-line installer above (which clears the quarantine flag automatically), or right-click `MacSCP.app` → **Open**, or run:
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/MacSCP.app
+> ```
+
+### Option 3: Built-in In-App Auto-Updater
+
+Open **MacSCP → Check for Updates…** from the menu bar (or click the green version badge in the toolbar when a new release is detected). MacSCP checks GitHub Releases, verifies the `SHA256SUMS.txt` digest, swaps the app bundle, and relaunches automatically.
 
 ---
 
-## Building & Running
+## Requirements
+
+- macOS 15.0 or later
+- Xcode 16+ / Swift 6.0+ (only required when building from source)
+
+---
+
+## Building from Source & Packaging Releases
 
 Build outside the repository directory (recommended if stored in cloud-synced folders such as OneDrive):
 

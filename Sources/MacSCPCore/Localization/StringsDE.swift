@@ -233,6 +233,17 @@ public enum StringsDE {
         .languageRestartHint: "Sprachänderungen werden sofort übernommen.",
         .defaultEditor: "Externer Dateieditor",
         .maxConcurrentTransfers: "Max. gleichzeitige Übertragungen",
-        .autoStartBuiltinAgent: "Integrierten SSH-Agent-Socket beim Start aktivieren"
+        .autoStartBuiltinAgent: "Integrierten SSH-Agent-Socket beim Start aktivieren",
+
+        // Updates
+        .checkForUpdates: "Nach Updates suchen…",
+        .updateAvailableTitle: "Update verfügbar",
+        .upToDateTitle: "MacSCP ist aktuell",
+        .upToDateMessageFormat: "Du verwendest bereits die neueste Version (v%@).",
+        .updateAvailableMessageFormat: "MacSCP v%@ ist verfügbar (installiert: v%@).",
+        .installUpdateNow: "Update laden & installieren",
+        .openReleasePage: "GitHub-Release öffnen",
+        .downloadingUpdate: "Update wird geladen und geprüft…",
+        .checkingForUpdates: "Prüfe GitHub Releases…"
     ]
 }

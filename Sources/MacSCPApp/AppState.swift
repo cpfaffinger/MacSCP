@@ -52,6 +52,8 @@ public final class AppState: ObservableObject {
     @Published public var showPuTTYgen: Bool = false
     @Published public var showKeyAgent: Bool = false
     @Published public var showSettings: Bool = false
+    @Published public var showUpdates: Bool = false
+    @Published public var availableUpdate: GitHubReleaseInfo?
 
     @Published public var pendingHostKeyAlert: PendingHostKeyAlert?
     @Published public var globalBannerMessage: String?
@@ -94,6 +96,16 @@ public final class AppState: ObservableObject {
         l10n.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+
+        // Silent background check for newer GitHub releases
+        Task { [weak self] in
+            if let status = try? await UpdateChecker.checkForUpdates(),
+               case .updateAvailable(_, let latest) = status {
+                await MainActor.run {
+                    self?.availableUpdate = latest
+                }
+            }
+        }
     }
 
     // MARK: - Session CRUD

@@ -13,6 +13,12 @@ struct MacSCPApplication: App {
                 .frame(minWidth: 1080, minHeight: 680)
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button(l10n.text(.checkForUpdates)) {
+                    appState.showUpdates = true
+                }
+            }
+
             CommandGroup(replacing: .newItem) {
                 Button(l10n.text(.siteManager)) {
                     appState.showSiteManager = true

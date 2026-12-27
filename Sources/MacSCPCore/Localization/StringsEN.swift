@@ -233,6 +233,17 @@ public enum StringsEN {
         .languageRestartHint: "Language changes take effect immediately.",
         .defaultEditor: "External File Editor",
         .maxConcurrentTransfers: "Max Concurrent Transfers",
-        .autoStartBuiltinAgent: "Start built-in SSH Agent socket on launch"
+        .autoStartBuiltinAgent: "Start built-in SSH Agent socket on launch",
+
+        // Updates
+        .checkForUpdates: "Check for Updates…",
+        .updateAvailableTitle: "Update Available",
+        .upToDateTitle: "MacSCP is Up to Date",
+        .upToDateMessageFormat: "You are running the latest version (v%@).",
+        .updateAvailableMessageFormat: "MacSCP v%@ is available (installed: v%@).",
+        .installUpdateNow: "Download & Install Update",
+        .openReleasePage: "Open GitHub Release",
+        .downloadingUpdate: "Downloading and verifying update…",
+        .checkingForUpdates: "Checking GitHub Releases…"
     ]
 }

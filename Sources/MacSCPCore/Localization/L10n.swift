@@ -290,4 +290,15 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case defaultEditor
     case maxConcurrentTransfers
     case autoStartBuiltinAgent
+
+    // Updates
+    case checkForUpdates
+    case updateAvailableTitle
+    case upToDateTitle
+    case upToDateMessageFormat
+    case updateAvailableMessageFormat
+    case installUpdateNow
+    case openReleasePage
+    case downloadingUpdate
+    case checkingForUpdates
 }
