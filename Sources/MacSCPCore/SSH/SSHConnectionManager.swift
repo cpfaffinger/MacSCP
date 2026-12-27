@@ -1,7 +1,4 @@
 import Foundation
-import NIO
-import NIOSSH
-import Citadel
 
 public struct SessionLogEntry: Identifiable, Sendable {
     public let id = UUID()
@@ -29,17 +26,16 @@ public enum ActiveFileProtocol: String, Sendable {
     case sshOnly = "SSH"
 }
 
-/// Unified live SSH session combining SFTP, automatic SCP fallback, keepalive, port forwarding tunnels,
-/// and interactive PuTTY PTY terminal spawning.
+/// Unified live SSH session powered by macOS native OpenSSH ControlMaster + pure-Swift Binary SFTP v3 +
+/// automatic SCP fallback + dynamic port forwarding tunnels + native POSIX PTY PuTTY terminals.
 public final class SSHConnectionSession: @unchecked Sendable {
     public let profile: SessionProfile
-    public private(set) var sshClient: SSHClient?
-    public private(set) var sftpService: SFTPService?
+    public private(set) var controlMaster: OpenSSHControlMaster?
+    public private(set) var sftpClient: BinarySFTPClient?
     public private(set) var scpService: SCPFallbackService?
     public private(set) var tunnelManager: TunnelManager?
     public private(set) var activeFileProtocol: ActiveFileProtocol = .sftp
 
-    private var keepaliveTask: Task<Void, Never>?
     public var onLog: (@Sendable (SessionLogEntry) -> Void)?
     public var onDisconnect: (@Sendable () -> Void)?
 
@@ -48,12 +44,12 @@ public final class SSHConnectionSession: @unchecked Sendable {
     }
 
     public var isConnected: Bool {
-        sshClient?.isConnected ?? false
+        controlMaster?.isConnected ?? false
     }
 
     public var fileOperations: RemoteFileOperations? {
         switch activeFileProtocol {
-        case .sftp: return sftpService ?? scpService
+        case .sftp: return sftpClient ?? scpService
         case .scp: return scpService
         case .sshOnly: return nil
         }
@@ -64,60 +60,43 @@ public final class SSHConnectionSession: @unchecked Sendable {
         passphrase: String?,
         onHostKeyPrompt: (@Sendable (HostKeyChallenge) async -> HostKeyPromptDecision)? = nil
     ) async throws {
-        log(.info, "Connecting to \(profile.displayAddress)...")
+        log(.info, "Connecting to \(profile.displayAddress) (auth: \(profile.authMethod.rawValue))...")
 
-        let authMethod = try MacSCPAuthDelegate.buildAuthMethod(
-            profile: profile,
-            password: password,
-            passphrase: passphrase,
-            agent: .shared
-        )
-
-        let validator = MacSCPHostKeyValidator(
-            host: profile.host,
-            port: profile.port,
-            knownHosts: .shared,
-            onPrompt: onHostKeyPrompt
-        )
-
-        var settings = SSHClientSettings(
-            host: profile.host,
-            port: profile.port,
-            authenticationMethod: { authMethod },
-            hostKeyValidator: .custom(validator)
-        )
-        settings.algorithms = .all
-        settings.connectTimeout = .seconds(30)
-
-        let client = try await SSHClient.connect(to: settings)
-        self.sshClient = client
-        self.scpService = SCPFallbackService(client: client)
-        self.tunnelManager = TunnelManager(client: client)
-
-        client.onDisconnect { [weak self] in
+        let master = OpenSSHControlMaster(profile: profile)
+        master.onLog = { [weak self] entry in self?.onLog?(entry) }
+        master.onDisconnect = { [weak self] in
             self?.log(.warning, "SSH connection closed by remote host.")
             self?.onDisconnect?()
         }
 
-        log(.info, "SSH authentication succeeded for \(profile.username)@\(profile.host).")
+        try await master.connect(
+            password: password,
+            passphrase: passphrase,
+            onHostKeyPrompt: onHostKeyPrompt
+        )
 
-        // Initialize file transfer subsystem based on profile protocol
+        self.controlMaster = master
+        self.scpService = SCPFallbackService(controlMaster: master)
+        self.tunnelManager = TunnelManager(controlMaster: master)
+
+        log(.info, "SSH authenticated successfully (\(profile.displayAddress)).")
+
         switch profile.protocolType {
         case .sftp:
-            let sftpClient = try await client.openSFTP()
-            self.sftpService = SFTPService(sftp: sftpClient)
+            let client = try master.openBinarySFTP()
+            self.sftpClient = client
             self.activeFileProtocol = .sftp
-            log(.info, "SFTP v3 subsystem initialized.")
+            log(.info, "SFTP v\(client.serverVersion) binary subsystem initialized.")
 
         case .sftpWithSCPFallback:
             do {
-                let sftpClient = try await client.openSFTP()
-                self.sftpService = SFTPService(sftp: sftpClient)
+                let client = try master.openBinarySFTP()
+                self.sftpClient = client
                 self.activeFileProtocol = .sftp
-                log(.info, "SFTP v3 subsystem initialized.")
+                log(.info, "SFTP v\(client.serverVersion) binary subsystem initialized.")
             } catch {
                 self.activeFileProtocol = .scp
-                log(.warning, "SFTP subsystem unavailable (\(error.localizedDescription)); automatically falling back to SCP.")
+                log(.warning, "SFTP subsystem unavailable (\(SSHErrorFormatter.shortDescription(error))); falling back to SCP.")
             }
 
         case .scp:
@@ -135,34 +114,27 @@ public final class SSHConnectionSession: @unchecked Sendable {
                 try await tunnelManager?.start(tunnel: tunnel)
                 log(.info, "Started tunnel: \(tunnel.summary)")
             } catch {
-                log(.error, "Failed to start tunnel \(tunnel.summary): \(error.localizedDescription)")
+                log(.error, "Failed to start tunnel \(tunnel.summary): \(SSHErrorFormatter.shortDescription(error))")
             }
-        }
-
-        // Start SSH keepalive loop if enabled
-        if profile.keepaliveIntervalSeconds > 0 {
-            startKeepalive(intervalSeconds: profile.keepaliveIntervalSeconds)
         }
     }
 
     public func disconnect() async {
-        keepaliveTask?.cancel()
-        keepaliveTask = nil
         await tunnelManager?.stopAll()
-        await sftpService?.close()
-        try? await sshClient?.close()
-        sftpService = nil
+        await sftpClient?.close()
+        await controlMaster?.disconnect()
+        sftpClient = nil
         scpService = nil
         tunnelManager = nil
-        sshClient = nil
+        controlMaster = nil
         log(.info, "Disconnected from \(profile.host).")
     }
 
     // MARK: - Unified File Operations (SFTP with SCP Fallback)
 
     public func resolveRealPath(_ path: String) async throws -> String {
-        if activeFileProtocol == .sftp, let sftpService {
-            return try await sftpService.realPath(path)
+        if activeFileProtocol == .sftp, let sftpClient {
+            return try await sftpClient.realPath(path)
         }
         if let scpService {
             return try await scpService.realPath(path)
@@ -182,8 +154,8 @@ public final class SSHConnectionSession: @unchecked Sendable {
     }
 
     public func delete(remoteFile: RemoteFile) async throws {
-        if activeFileProtocol == .sftp, let sftpService {
-            try await sftpService.deleteRecursively(at: remoteFile.fullPath, isDirectory: remoteFile.isDirectory && !remoteFile.isSymlink)
+        if activeFileProtocol == .sftp, let sftpClient {
+            try await sftpClient.deleteRecursively(at: remoteFile.fullPath, isDirectory: remoteFile.isDirectory && !remoteFile.isSymlink)
         } else if let scpService {
             if remoteFile.isDirectory {
                 try await scpService.deleteDirectory(at: remoteFile.fullPath)
@@ -195,8 +167,8 @@ public final class SSHConnectionSession: @unchecked Sendable {
     }
 
     public func rename(from oldPath: String, to newPath: String) async throws {
-        if activeFileProtocol == .sftp, let sftpService {
-            try await sftpService.rename(from: oldPath, to: newPath)
+        if activeFileProtocol == .sftp, let sftpClient {
+            try await sftpClient.rename(from: oldPath, to: newPath)
         } else if let scpService {
             try await scpService.rename(from: oldPath, to: newPath)
         }
@@ -204,8 +176,8 @@ public final class SSHConnectionSession: @unchecked Sendable {
     }
 
     public func chmod(remotePath: String, permissions: UInt32) async throws {
-        if activeFileProtocol == .sftp, let sftpService {
-            try await sftpService.setPermissions(at: remotePath, permissions: permissions)
+        if activeFileProtocol == .sftp, let sftpClient {
+            try await sftpClient.setPermissions(at: remotePath, permissions: permissions)
         } else if let scpService {
             try await scpService.setPermissions(at: remotePath, permissions: permissions)
         }
@@ -237,29 +209,15 @@ public final class SSHConnectionSession: @unchecked Sendable {
     // MARK: - Native PuTTY Terminal Spawning
 
     public func openInteractiveShell(initialDirectory: String? = nil) throws -> InteractiveShellSession {
-        guard let sshClient else {
-            throw CitadelError.channelCreationFailed
+        guard let controlMaster, controlMaster.isConnected else {
+            throw SSHTransportError.disconnected
         }
         log(.info, "Opening interactive PuTTY PTY terminal (\(profile.terminalSettings.terminalType))...")
         return InteractiveShellSession(
-            client: sshClient,
+            controlMaster: controlMaster,
             terminalSettings: profile.terminalSettings,
             initialDirectory: initialDirectory
         )
-    }
-
-    // MARK: - Keepalive
-
-    private func startKeepalive(intervalSeconds: Int) {
-        keepaliveTask?.cancel()
-        keepaliveTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(intervalSeconds) * 1_000_000_000)
-                guard let self, let client = self.sshClient, client.isConnected else { break }
-                // Lightweight no-op ping on exec channel
-                _ = try? await client.executeCommand(":")
-            }
-        }
     }
 
     private func log(_ level: SessionLogEntry.Level, _ message: String) {

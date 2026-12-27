@@ -1,6 +1,5 @@
 import Foundation
-import NIO
-import Citadel
+import Darwin
 
 public enum SCPError: Error, LocalizedError {
     case remoteError(String)
@@ -16,53 +15,53 @@ public enum SCPError: Error, LocalizedError {
     }
 }
 
-/// Pure-Swift SCP protocol & shell fallback service over SSH exec channels.
-/// Activated automatically when SFTP is unavailable on a server or when SCP protocol is chosen explicitly.
+/// Pure-Swift SCP protocol & shell fallback service running over `OpenSSHControlMaster`.
+/// Activated automatically when SFTP subsystem is unavailable on a server or when SCP protocol is chosen explicitly.
 public final class SCPFallbackService: RemoteFileOperations, @unchecked Sendable {
-    private let client: SSHClient
+    private let controlMaster: OpenSSHControlMaster
 
-    public init(client: SSHClient) {
-        self.client = client
+    public init(controlMaster: OpenSSHControlMaster) {
+        self.controlMaster = controlMaster
     }
 
     public func realPath(_ path: String) async throws -> String {
         let target = path.isEmpty ? "." : path
         let cmd = "cd \(Self.shellQuote(target)) && pwd"
-        let out = try await client.executeCommand(cmd)
-        return String(buffer: out).trimmingCharacters(in: .whitespacesAndNewlines)
+        let out = try await controlMaster.executeCommand(cmd)
+        return String(data: out, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "/"
     }
 
     public func listDirectory(at remotePath: String) async throws -> [RemoteFile] {
         let path = remotePath.isEmpty ? "." : remotePath
         let canonical = (try? await realPath(path)) ?? path
         let cmd = "LC_ALL=C ls -la --time-style=full-iso \(Self.shellQuote(canonical)) 2>/dev/null || LC_ALL=C ls -la \(Self.shellQuote(canonical))"
-        let out = try await client.executeCommand(cmd)
-        let text = String(buffer: out)
+        let out = try await controlMaster.executeCommand(cmd)
+        let text = String(data: out, encoding: .utf8) ?? ""
         return Self.parseUnixLsOutput(text, baseDirectory: canonical)
     }
 
     public func createDirectory(at remotePath: String) async throws {
-        _ = try await client.executeCommand("mkdir -p \(Self.shellQuote(remotePath))")
+        _ = try await controlMaster.executeCommand("mkdir -p \(Self.shellQuote(remotePath))")
     }
 
     public func deleteFile(at remotePath: String) async throws {
-        _ = try await client.executeCommand("rm -f \(Self.shellQuote(remotePath))")
+        _ = try await controlMaster.executeCommand("rm -f \(Self.shellQuote(remotePath))")
     }
 
     public func deleteDirectory(at remotePath: String) async throws {
-        _ = try await client.executeCommand("rm -rf \(Self.shellQuote(remotePath))")
+        _ = try await controlMaster.executeCommand("rm -rf \(Self.shellQuote(remotePath))")
     }
 
     public func rename(from oldPath: String, to newPath: String) async throws {
-        _ = try await client.executeCommand("mv \(Self.shellQuote(oldPath)) \(Self.shellQuote(newPath))")
+        _ = try await controlMaster.executeCommand("mv \(Self.shellQuote(oldPath)) \(Self.shellQuote(newPath))")
     }
 
     public func setPermissions(at remotePath: String, permissions: UInt32) async throws {
         let octal = String(format: "%o", permissions & 0o7777)
-        _ = try await client.executeCommand("chmod \(octal) \(Self.shellQuote(remotePath))")
+        _ = try await controlMaster.executeCommand("chmod \(octal) \(Self.shellQuote(remotePath))")
     }
 
-    /// Uploads a file via native SCP sink mode (`scp -t <remotePath>`).
+    /// Uploads a file via native SCP sink mode (`scp -t <remoteDir>`).
     public func uploadFile(
         localPath: String,
         remotePath: String,
@@ -75,35 +74,46 @@ public final class SCPFallbackService: RemoteFileOperations, @unchecked Sendable
         let fileName = URL(fileURLWithPath: remotePath).lastPathComponent
         let remoteDir = URL(fileURLWithPath: remotePath).deletingLastPathComponent().path
 
-        let fileHandle = try FileHandle(forReadingFrom: localURL)
-        defer { try? fileHandle.close() }
+        let (proc, inPipe, outPipe, errPipe) = try controlMaster.spawnExecPipes("scp -t \(Self.shellQuote(remoteDir))")
+        let inFD = inPipe.fileHandleForWriting.fileDescriptor
+        let outFD = outPipe.fileHandleForReading.fileDescriptor
 
-        let command = "scp -t \(Self.shellQuote(remoteDir))"
-        try await client.withExec(command) { inbound, outbound in
-            var iterator = inbound.makeAsyncIterator()
-            var buffer = Data()
-
-            try await Self.expectSCPAck(&iterator, buffer: &buffer)
-
-            let header = String(format: "C%04o %llu %@\n", mode & 0o7777, totalSize, fileName)
-            try await outbound.write(ByteBuffer(string: header))
-            try await Self.expectSCPAck(&iterator, buffer: &buffer)
-
-            var sent: UInt64 = 0
-            while true {
-                guard let chunk = try fileHandle.read(upToCount: 32_768), !chunk.isEmpty else {
-                    break
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer {
+                    try? inPipe.fileHandleForWriting.close()
+                    try? outPipe.fileHandleForReading.close()
+                    if proc.isRunning { proc.terminate() }
                 }
-                var buf = ByteBufferAllocator().buffer(capacity: chunk.count)
-                buf.writeBytes(chunk)
-                try await outbound.write(buf)
-                sent += UInt64(chunk.count)
-                progress?(sent, totalSize)
-            }
+                do {
+                    let fileHandle = try FileHandle(forReadingFrom: localURL)
+                    defer { try? fileHandle.close() }
 
-            // Send final NUL byte and expect remote ACK
-            try await outbound.write(ByteBuffer(bytes: [0x00]))
-            try await Self.expectSCPAck(&iterator, buffer: &buffer)
+                    try Self.expectAckFD(outFD)
+                    let header = String(format: "C%04o %llu %@\n", mode & 0o7777, totalSize, fileName)
+                    try Self.writeAllFD(inFD, Data(header.utf8))
+                    try Self.expectAckFD(outFD)
+
+                    var sent: UInt64 = 0
+                    while true {
+                        guard let chunk = try fileHandle.read(upToCount: 32_768), !chunk.isEmpty else { break }
+                        try Self.writeAllFD(inFD, chunk)
+                        sent += UInt64(chunk.count)
+                        progress?(sent, totalSize)
+                    }
+
+                    try Self.writeAllFD(inFD, Data([0x00]))
+                    try Self.expectAckFD(outFD)
+                    cont.resume()
+                } catch {
+                    let errStr = String(data: errPipe.fileHandleForReading.availableData, encoding: .utf8) ?? ""
+                    if !errStr.isEmpty {
+                        cont.resume(throwing: SCPError.remoteError(errStr.trimmingCharacters(in: .whitespacesAndNewlines)))
+                    } else {
+                        cont.resume(throwing: error)
+                    }
+                }
+            }
         }
     }
 
@@ -116,46 +126,52 @@ public final class SCPFallbackService: RemoteFileOperations, @unchecked Sendable
         let localURL = URL(fileURLWithPath: localPath)
         try FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: localPath, contents: nil)
-        let outHandle = try FileHandle(forWritingTo: localURL)
-        defer { try? outHandle.close() }
 
-        let command = "scp -f \(Self.shellQuote(remotePath))"
-        try await client.withExec(command) { inbound, outbound in
-            var iterator = inbound.makeAsyncIterator()
-            var buffer = Data()
+        let (proc, inPipe, outPipe, errPipe) = try controlMaster.spawnExecPipes("scp -f \(Self.shellQuote(remotePath))")
+        let inFD = inPipe.fileHandleForWriting.fileDescriptor
+        let outFD = outPipe.fileHandleForReading.fileDescriptor
 
-            // Initial ready byte
-            try await outbound.write(ByteBuffer(bytes: [0x00]))
-
-            // Read header line (e.g. "C0644 1234 filename\n")
-            let headerLine = try await Self.readLine(&iterator, buffer: &buffer)
-            guard let parsed = Self.parseSCPFileHeader(headerLine) else {
-                throw SCPError.protocolError("Unexpected SCP header: \(headerLine)")
-            }
-
-            // Acknowledge header
-            try await outbound.write(ByteBuffer(bytes: [0x00]))
-
-            // Read exact byte count
-            var received: UInt64 = 0
-            while received < parsed.size {
-                if buffer.isEmpty {
-                    guard let chunk = try await Self.readNextStdout(&iterator) else {
-                        throw SCPError.unexpectedEOF
-                    }
-                    buffer.append(chunk)
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer {
+                    try? inPipe.fileHandleForWriting.close()
+                    try? outPipe.fileHandleForReading.close()
+                    if proc.isRunning { proc.terminate() }
                 }
-                let remaining = Int(min(UInt64(buffer.count), parsed.size - received))
-                let slice = buffer.prefix(remaining)
-                try outHandle.write(contentsOf: slice)
-                buffer.removeFirst(remaining)
-                received += UInt64(remaining)
-                progress?(received, parsed.size)
-            }
+                do {
+                    let outHandle = try FileHandle(forWritingTo: localURL)
+                    defer { try? outHandle.close() }
 
-            // Read trailing NUL from remote & send final ACK
-            try await Self.expectSCPAck(&iterator, buffer: &buffer)
-            try await outbound.write(ByteBuffer(bytes: [0x00]))
+                    try Self.writeAllFD(inFD, Data([0x00]))
+                    let headerLine = try Self.readLineFD(outFD)
+                    guard let parsed = Self.parseSCPFileHeader(headerLine) else {
+                        throw SCPError.protocolError("Unexpected SCP header: \(headerLine)")
+                    }
+                    try Self.writeAllFD(inFD, Data([0x00]))
+
+                    var received: UInt64 = 0
+                    var buf = [UInt8](repeating: 0, count: 32_768)
+                    while received < parsed.size {
+                        let toRead = Int(min(UInt64(buf.count), parsed.size - received))
+                        let n = Darwin.read(outFD, &buf, toRead)
+                        if n <= 0 { throw SCPError.unexpectedEOF }
+                        try outHandle.write(contentsOf: Data(buf[0..<n]))
+                        received += UInt64(n)
+                        progress?(received, parsed.size)
+                    }
+
+                    try Self.expectAckFD(outFD)
+                    try Self.writeAllFD(inFD, Data([0x00]))
+                    cont.resume()
+                } catch {
+                    let errStr = String(data: errPipe.fileHandleForReading.availableData, encoding: .utf8) ?? ""
+                    if !errStr.isEmpty {
+                        cont.resume(throwing: SCPError.remoteError(errStr.trimmingCharacters(in: .whitespacesAndNewlines)))
+                    } else {
+                        cont.resume(throwing: error)
+                    }
+                }
+            }
         }
     }
 
@@ -199,7 +215,6 @@ public final class SCPFallbackService: RemoteFileOperations, @unchecked Sendable
             let group = String(cols[3])
             let size = UInt64(cols[4]) ?? 0
 
-            // Handle both GNU full-iso (`YYYY-MM-DD HH:MM:SS.nnn +ZZZZ name`) and standard (`Mon DD HH:MM name`)
             let nameStartIndex: Int
             var modDate: Date? = nil
             if cols.count >= 9, cols[5].contains("-"), cols[6].contains(":") {
@@ -261,49 +276,38 @@ public final class SCPFallbackService: RemoteFileOperations, @unchecked Sendable
         return mode
     }
 
-    // MARK: - Stream Helpers
+    // MARK: - Low-level FD Helpers
 
-    private static func readNextStdout(_ iterator: inout TTYOutput.AsyncIterator) async throws -> Data? {
-        while let event = try await iterator.next() {
-            switch event {
-            case .stdout(let buf):
-                return Data(buf.readableBytesView)
-            case .stderr(let errBuf):
-                let msg = String(buffer: errBuf).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !msg.isEmpty {
-                    throw SCPError.remoteError(msg)
-                }
+    private static func writeAllFD(_ fd: Int32, _ data: Data) throws {
+        try data.withUnsafeBytes { ptr in
+            guard let base = ptr.baseAddress else { return }
+            var offset = 0
+            while offset < data.count {
+                let n = Darwin.write(fd, base.advanced(by: offset), data.count - offset)
+                if n <= 0 { throw SCPError.unexpectedEOF }
+                offset += n
             }
         }
-        return nil
     }
 
-    private static func expectSCPAck(_ iterator: inout TTYOutput.AsyncIterator, buffer: inout Data) async throws {
-        while buffer.isEmpty {
-            guard let chunk = try await readNextStdout(&iterator) else {
-                throw SCPError.unexpectedEOF
-            }
-            buffer.append(chunk)
-        }
-        let code = buffer.removeFirst()
-        if code == 0x00 {
-            return
-        }
-        let msg = (try? await readLine(&iterator, buffer: &buffer)) ?? "Unknown SCP error (code \(code))"
+    private static func expectAckFD(_ fd: Int32) throws {
+        var byte: UInt8 = 0
+        let n = Darwin.read(fd, &byte, 1)
+        if n <= 0 { throw SCPError.unexpectedEOF }
+        if byte == 0x00 { return }
+        let msg = (try? readLineFD(fd)) ?? "SCP error code \(byte)"
         throw SCPError.remoteError(msg)
     }
 
-    private static func readLine(_ iterator: inout TTYOutput.AsyncIterator, buffer: inout Data) async throws -> String {
+    private static func readLineFD(_ fd: Int32) throws -> String {
+        var bytes: [UInt8] = []
+        var b: UInt8 = 0
         while true {
-            if let nlIndex = buffer.firstIndex(of: 0x0A) {
-                let lineData = buffer[..<nlIndex]
-                buffer.removeSubrange(...nlIndex)
-                return String(data: lineData, encoding: .utf8) ?? ""
-            }
-            guard let chunk = try await readNextStdout(&iterator) else {
-                throw SCPError.unexpectedEOF
-            }
-            buffer.append(chunk)
+            let n = Darwin.read(fd, &b, 1)
+            if n <= 0 { throw SCPError.unexpectedEOF }
+            if b == 0x0A { break }
+            bytes.append(b)
         }
+        return String(bytes: bytes, encoding: .utf8) ?? ""
     }
 }

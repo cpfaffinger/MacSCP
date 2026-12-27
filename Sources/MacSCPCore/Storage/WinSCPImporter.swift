@@ -84,7 +84,7 @@ public enum WinSCPImporter {
 
             let profile = SessionProfile(
                 name: sessionName,
-                folder: folder.isEmpty ? "WinSCP Import" : folder,
+                folder: folder,
                 protocolType: protocolType,
                 host: host,
                 port: port,

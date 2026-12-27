@@ -288,39 +288,55 @@ struct MainWorkspaceView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List(appState.sessions) { session in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(session.name).font(.body)
-                                Text(session.displayAddress)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button {
-                                appState.openCommander(for: session)
-                            } label: {
-                                Image(systemName: "rectangle.split.2x1")
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .help(l10n.text(.connectCommander))
-
-                            Button {
-                                appState.openStandaloneTerminal(for: session)
-                            } label: {
-                                Image(systemName: "terminal")
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .help(l10n.text(.connectPuTTY))
+                    let tree = SessionFolderNode.buildTree(sessions: appState.sessions, explicitFolders: appState.folders)
+                    List {
+                        ForEach(tree.folders) { folderNode in
+                            DashboardFolderNodeView(node: folderNode, appState: appState)
                         }
-                        .padding(.vertical, 3)
+                        if !tree.rootSessions.isEmpty {
+                            Section(l10n.text(.savedSessions)) {
+                                ForEach(tree.rootSessions) { session in
+                                    dashboardSessionRow(session)
+                                }
+                            }
+                        }
                     }
+                    .listStyle(.sidebar)
                 }
             }
-            .frame(minWidth: 260, idealWidth: 300, maxWidth: 380)
+            .frame(minWidth: 260, idealWidth: 320, maxWidth: 400)
         }
+    }
+
+    private func dashboardSessionRow(_ session: SessionProfile) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.name).font(.callout).lineLimit(1)
+                Text(session.displayAddress)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                appState.openCommander(for: session)
+            } label: {
+                Image(systemName: "rectangle.split.2x1")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help(l10n.text(.connectCommander))
+
+            Button {
+                appState.openStandaloneTerminal(for: session)
+            } label: {
+                Image(systemName: "terminal")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help(l10n.text(.connectPuTTY))
+        }
+        .padding(.vertical, 2)
     }
 
     private func toolCard(title: String, subtitle: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -362,6 +378,67 @@ struct MainWorkspaceView: View {
             appState.openStandaloneTerminal(for: profile, password: pwd, passphrase: pass)
         } else {
             appState.openCommander(for: profile, password: pwd, passphrase: pass)
+        }
+    }
+}
+
+private struct DashboardFolderNodeView: View {
+    let node: SessionFolderNode
+    @ObservedObject var appState: AppState
+    @ObservedObject var l10n = LocalizationManager.shared
+    @State private var isExpanded: Bool = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            ForEach(node.subfolders) { child in
+                DashboardFolderNodeView(node: child, appState: appState)
+            }
+            ForEach(node.sessions) { session in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(session.name).font(.callout).lineLimit(1)
+                        Text(session.displayAddress)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button {
+                        appState.openCommander(for: session)
+                    } label: {
+                        Image(systemName: "rectangle.split.2x1")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help(l10n.text(.connectCommander))
+
+                    Button {
+                        appState.openStandaloneTerminal(for: session)
+                    } label: {
+                        Image(systemName: "terminal")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help(l10n.text(.connectPuTTY))
+                }
+                .padding(.vertical, 2)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isExpanded ? "folder.fill" : "folder")
+                    .foregroundStyle(Color.accentColor)
+                Text(node.name)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(node.totalSessionCount)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.14))
+                    .clipShape(Capsule())
+            }
         }
     }
 }

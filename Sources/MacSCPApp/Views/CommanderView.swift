@@ -14,6 +14,8 @@ struct CommanderView: View {
 
     @State private var bottomTab: BottomTab = .transfers
     @State private var showBottomDrawer: Bool = true
+    @State private var showErrorDetailsSheet: Bool = false
+    @State private var copiedErrorRecently: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -105,17 +107,46 @@ struct CommanderView: View {
             .background(Color(nsColor: .windowBackgroundColor))
 
             if let err = viewModel.statusError {
-                HStack {
+                HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                    Text(err).font(.caption).lineLimit(2)
+                    Text(err)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(3)
                     Spacer()
-                    Button(l10n.text(.close)) { viewModel.statusError = nil }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
+                    Button {
+                        let report = viewModel.statusErrorReport ?? err
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(report, forType: .string)
+                        copiedErrorRecently = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                            copiedErrorRecently = false
+                        }
+                    } label: {
+                        Label(
+                            copiedErrorRecently ? l10n.text(.copied) : l10n.text(.copyError),
+                            systemImage: copiedErrorRecently ? "checkmark" : "doc.on.doc"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button(l10n.text(.errorDetails)) {
+                        showErrorDetailsSheet = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button(l10n.text(.close)) {
+                        viewModel.statusError = nil
+                        viewModel.statusErrorReport = nil
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(Color.red.opacity(0.15))
+                .padding(.vertical, 7)
+                .background(Color.red.opacity(0.16))
             }
 
             Divider()
@@ -177,6 +208,11 @@ struct CommanderView: View {
         }
         .sheet(isPresented: $viewModel.showTunnelSheet) {
             TunnelControlView(connection: viewModel.connection)
+        }
+        .sheet(isPresented: $showErrorDetailsSheet) {
+            ErrorDiagnosticSheet(
+                report: viewModel.statusErrorReport ?? viewModel.statusError ?? ""
+            )
         }
     }
 
@@ -352,4 +388,48 @@ struct CommanderView: View {
         f.dateFormat = "HH:mm:ss"
         return f
     }()
+}
+
+struct ErrorDiagnosticSheet: View {
+    let report: String
+    @ObservedObject var l10n = LocalizationManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(l10n.text(.errorReportTitle), systemImage: "ladybug.fill")
+                    .font(.title3.bold())
+                    .foregroundStyle(.red)
+                Spacer()
+                Button(l10n.text(.close)) { dismiss() }
+            }
+
+            ScrollView {
+                Text(report)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .background(Color(nsColor: .textBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+
+            HStack {
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(report, forType: .string)
+                    copied = true
+                } label: {
+                    Label(copied ? l10n.text(.copied) : l10n.text(.copyFullReport), systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(18)
+        .frame(width: 640, height: 420)
+    }
 }

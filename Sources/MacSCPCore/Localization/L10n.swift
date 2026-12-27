@@ -301,4 +301,19 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case openReleasePage
     case downloadingUpdate
     case checkingForUpdates
+
+    // Import Migration & Error Copy
+    case importWizardTitle
+    case detectedWindowsBase
+    case targetMacFolder
+    case resetWindowsLocalDirs
+    case keysVerifiedFormat
+    case importNow
+    case keyStatusFound
+    case keyStatusMissing
+    case copyError
+    case copied
+    case errorDetails
+    case errorReportTitle
+    case copyFullReport
 }

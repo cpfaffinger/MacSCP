@@ -3,6 +3,167 @@ import AppKit
 import UniformTypeIdentifiers
 import MacSCPCore
 
+/// Recursive folder tree node for displaying nested WinSCP/PuTTY folders cleanly in the sidebar.
+struct SessionFolderNode: Identifiable {
+    let id: String
+    let name: String
+    let fullPath: String
+    var subfolders: [SessionFolderNode]
+    var sessions: [SessionProfile]
+
+    var totalSessionCount: Int {
+        sessions.count + subfolders.reduce(0) { $0 + $1.totalSessionCount }
+    }
+
+    static func buildTree(sessions: [SessionProfile], explicitFolders: [String]) -> (rootSessions: [SessionProfile], folders: [SessionFolderNode]) {
+        class Builder {
+            let name: String
+            let fullPath: String
+            var children: [String: Builder] = [:]
+            var sessions: [SessionProfile] = []
+            init(name: String, fullPath: String) {
+                self.name = name
+                self.fullPath = fullPath
+            }
+            func toNode() -> SessionFolderNode {
+                SessionFolderNode(
+                    id: "folder:\(fullPath)",
+                    name: name,
+                    fullPath: fullPath,
+                    subfolders: children.values
+                        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                        .map { $0.toNode() },
+                    sessions: sessions.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                )
+            }
+        }
+
+        let root = Builder(name: "", fullPath: "")
+
+        func ensureFolder(_ path: String) -> Builder {
+            let parts = path.split(separator: "/").map(String.init)
+            var current = root
+            var acc = ""
+            for part in parts {
+                acc = acc.isEmpty ? part : "\(acc)/\(part)"
+                if let existing = current.children[part] {
+                    current = existing
+                } else {
+                    let node = Builder(name: part, fullPath: acc)
+                    current.children[part] = node
+                    current = node
+                }
+            }
+            return current
+        }
+
+        for f in explicitFolders where !f.isEmpty {
+            _ = ensureFolder(f)
+        }
+
+        var rootSessions: [SessionProfile] = []
+        for s in sessions {
+            let trimmed = s.folder.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+            if trimmed.isEmpty {
+                rootSessions.append(s)
+            } else {
+                ensureFolder(trimmed).sessions.append(s)
+            }
+        }
+
+        rootSessions.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let topFolders = root.children.values
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { $0.toNode() }
+        return (rootSessions, topFolders)
+    }
+}
+
+struct SessionFolderDisclosureView: View {
+    let node: SessionFolderNode
+    @Binding var selectedID: UUID?
+    let onConnectCommander: (SessionProfile) -> Void
+    let onConnectPuTTY: (SessionProfile) -> Void
+    let onDuplicate: (SessionProfile) -> Void
+    let onDelete: (SessionProfile) -> Void
+
+    @ObservedObject private var l10n = LocalizationManager.shared
+    @State private var isExpanded: Bool = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            ForEach(node.subfolders) { child in
+                SessionFolderDisclosureView(
+                    node: child,
+                    selectedID: $selectedID,
+                    onConnectCommander: onConnectCommander,
+                    onConnectPuTTY: onConnectPuTTY,
+                    onDuplicate: onDuplicate,
+                    onDelete: onDelete
+                )
+            }
+            ForEach(node.sessions) { session in
+                sessionRow(session)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isExpanded ? "folder.fill" : "folder")
+                    .foregroundStyle(Color.accentColor)
+                Text(node.name)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(node.totalSessionCount)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.14))
+                    .clipShape(Capsule())
+            }
+        }
+    }
+
+    private func sessionRow(_ session: SessionProfile) -> some View {
+        let isSelected = selectedID == session.id
+        return HStack(spacing: 6) {
+            Image(systemName: session.protocolType == .sshOnly ? "terminal" : "server.rack")
+                .font(.caption)
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(session.name)
+                    .font(.callout)
+                    .lineLimit(1)
+                Text(session.displayAddress)
+                    .font(.caption2)
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .background(isSelected ? Color.accentColor : Color.clear)
+        .foregroundStyle(isSelected ? Color.white : Color.primary)
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            selectedID = session.id
+            onConnectCommander(session)
+        }
+        .onTapGesture {
+            selectedID = session.id
+        }
+        .contextMenu {
+            Button(l10n.text(.connectCommander)) { onConnectCommander(session) }
+            Button(l10n.text(.connectPuTTY)) { onConnectPuTTY(session) }
+            Divider()
+            Button(l10n.text(.duplicate)) { onDuplicate(session) }
+            Button(l10n.text(.delete), role: .destructive) { onDelete(session) }
+        }
+    }
+}
+
 struct SiteManagerView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var l10n = LocalizationManager.shared
@@ -16,6 +177,7 @@ struct SiteManagerView: View {
     @State private var editorTab: Int = 0
 
     @State private var importFeedback: String?
+    @State private var pendingImport: PendingImportPayload?
     @State private var showNewFolderSheet = false
     @State private var newFolderText = ""
 
@@ -28,14 +190,9 @@ struct SiteManagerView: View {
         }
     }
 
-    private var groupedSessions: [(folder: String, items: [SessionProfile])] {
-        let dict = Dictionary(grouping: filteredSessions, by: { $0.folder })
-        let sortedKeys = dict.keys.sorted { a, b in
-            if a.isEmpty { return true }
-            if b.isEmpty { return false }
-            return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
-        }
-        return sortedKeys.map { ($0, (dict[$0] ?? []).sorted { $0.name < $1.name }) }
+    private var folderTree: (rootSessions: [SessionProfile], folders: [SessionFolderNode]) {
+        let visibleFolders = searchText.isEmpty ? appState.folders : []
+        return SessionFolderNode.buildTree(sessions: filteredSessions, explicitFolders: visibleFolders)
     }
 
     var body: some View {
@@ -72,41 +229,36 @@ struct SiteManagerView: View {
             Divider()
 
             HSplitView {
-                // Left Sidebar: Folders & Sessions
+                // Left Sidebar: Hierarchical Expandable Folder Tree
                 VStack(spacing: 0) {
                     TextField(l10n.text(.searchSessions), text: $searchText)
                         .textFieldStyle(.roundedBorder)
                         .padding(8)
 
-                    List(selection: $selectedID) {
-                        ForEach(groupedSessions, id: \.folder) { group in
-                            Section(group.folder.isEmpty ? l10n.text(.savedSessions) : group.folder) {
-                                ForEach(group.items) { session in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(session.name).font(.body)
-                                        Text(session.displayAddress)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                    let tree = folderTree
+                    List {
+                        ForEach(tree.folders) { folderNode in
+                            SessionFolderDisclosureView(
+                                node: folderNode,
+                                selectedID: $selectedID,
+                                onConnectCommander: { appState.openCommander(for: $0) },
+                                onConnectPuTTY: { appState.openStandaloneTerminal(for: $0) },
+                                onDuplicate: { s in
+                                    if let copy = appState.duplicateSession(id: s.id) {
+                                        selectSession(copy)
                                     }
-                                    .tag(session.id)
-                                    .contextMenu {
-                                        Button(l10n.text(.connectCommander)) {
-                                            appState.openCommander(for: session)
-                                        }
-                                        Button(l10n.text(.connectPuTTY)) {
-                                            appState.openStandaloneTerminal(for: session)
-                                        }
-                                        Divider()
-                                        Button(l10n.text(.duplicate)) {
-                                            if let copy = appState.duplicateSession(id: session.id) {
-                                                selectSession(copy)
-                                            }
-                                        }
-                                        Button(l10n.text(.delete), role: .destructive) {
-                                            appState.deleteSession(id: session.id)
-                                            if selectedID == session.id { selectedID = nil }
-                                        }
-                                    }
+                                },
+                                onDelete: { s in
+                                    appState.deleteSession(id: s.id)
+                                    if selectedID == s.id { selectedID = nil }
+                                }
+                            )
+                        }
+
+                        if !tree.rootSessions.isEmpty {
+                            Section(l10n.text(.savedSessions)) {
+                                ForEach(tree.rootSessions) { session in
+                                    rootSessionRow(session)
                                 }
                             }
                         }
@@ -119,6 +271,7 @@ struct SiteManagerView: View {
                         Button {
                             let newProfile = SessionProfile(
                                 name: l10n.text(.newSite),
+                                folder: draft.folder,
                                 terminalSettings: appState.settings.defaultTerminalSettings
                             )
                             appState.saveSession(newProfile)
@@ -152,7 +305,7 @@ struct SiteManagerView: View {
                     }
                     .padding(8)
                 }
-                .frame(minWidth: 230, idealWidth: 260, maxWidth: 320)
+                .frame(minWidth: 260, idealWidth: 295, maxWidth: 380)
 
                 // Right Panel: Session Editor
                 VStack(spacing: 0) {
@@ -220,7 +373,7 @@ struct SiteManagerView: View {
                 .frame(minWidth: 500)
             }
         }
-        .frame(width: 840, height: 560)
+        .frame(width: 900, height: 590)
         .onAppear {
             if let first = appState.sessions.first {
                 selectSession(first)
@@ -243,6 +396,64 @@ struct SiteManagerView: View {
                 },
                 onCancel: { showNewFolderSheet = false }
             )
+        }
+        .sheet(item: $pendingImport) { payload in
+            ImportMigrationWizardView(
+                payload: payload,
+                onImport: { migrated in
+                    let count = appState.importSessions(migrated)
+                    importFeedback = l10n.format(.importSuccessFormat, count)
+                    pendingImport = nil
+                    if let first = appState.sessions.last {
+                        selectSession(first)
+                    }
+                },
+                onCancel: {
+                    pendingImport = nil
+                }
+            )
+        }
+    }
+
+    private func rootSessionRow(_ session: SessionProfile) -> some View {
+        let isSelected = selectedID == session.id
+        return HStack(spacing: 6) {
+            Image(systemName: session.protocolType == .sshOnly ? "terminal" : "server.rack")
+                .font(.caption)
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(session.name).font(.callout).lineLimit(1)
+                Text(session.displayAddress)
+                    .font(.caption2)
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .background(isSelected ? Color.accentColor : Color.clear)
+        .foregroundStyle(isSelected ? Color.white : Color.primary)
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            selectedID = session.id
+            appState.openCommander(for: session)
+        }
+        .onTapGesture {
+            selectedID = session.id
+        }
+        .contextMenu {
+            Button(l10n.text(.connectCommander)) { appState.openCommander(for: session) }
+            Button(l10n.text(.connectPuTTY)) { appState.openStandaloneTerminal(for: session) }
+            Divider()
+            Button(l10n.text(.duplicate)) {
+                if let copy = appState.duplicateSession(id: session.id) { selectSession(copy) }
+            }
+            Button(l10n.text(.delete), role: .destructive) {
+                appState.deleteSession(id: session.id)
+                if selectedID == session.id { selectedID = nil }
+            }
         }
     }
 
@@ -287,6 +498,17 @@ struct SiteManagerView: View {
                     ))
                     Button(l10n.text(.browse)) {
                         pickKeyFile()
+                    }
+                }
+                if let keyPath = draft.privateKeyPath, !keyPath.isEmpty {
+                    let expanded = (keyPath as NSString).expandingTildeInPath
+                    let exists = FileManager.default.fileExists(atPath: expanded)
+                    HStack(spacing: 6) {
+                        Image(systemName: exists ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(exists ? .green : .orange)
+                        Text(exists ? l10n.text(.keyStatusFound) : "\(l10n.text(.keyStatusMissing)): \(expanded)")
+                            .font(.caption)
+                            .foregroundStyle(exists ? Color.secondary : Color.orange)
                     }
                 }
                 SecureField(l10n.text(.passphrase), text: $draftPassphrase)
@@ -436,8 +658,7 @@ struct SiteManagerView: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 let imported = try WinSCPImporter.importFile(at: url)
-                let count = appState.importSessions(imported)
-                importFeedback = l10n.format(.importSuccessFormat, count)
+                pendingImport = PendingImportPayload(sourceName: url.lastPathComponent, sourceURL: url, sessions: imported)
             } catch {
                 importFeedback = "\(l10n.text(.importError)): \(error.localizedDescription)"
             }
@@ -451,8 +672,7 @@ struct SiteManagerView: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 let imported = try PuTTYImporter.importFile(at: url)
-                let count = appState.importSessions(imported)
-                importFeedback = l10n.format(.importSuccessFormat, count)
+                pendingImport = PendingImportPayload(sourceName: url.lastPathComponent, sourceURL: url, sessions: imported)
             } catch {
                 importFeedback = "\(l10n.text(.importError)): \(error.localizedDescription)"
             }

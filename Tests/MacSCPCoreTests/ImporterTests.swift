@@ -102,4 +102,55 @@ final class ImporterTests: XCTestCase {
         XCTAssertEqual(bastion.tunnels[3].destinationHost, "db.internal")
         XCTAssertEqual(bastion.tunnels[3].destinationPort, 5432)
     }
+
+    func testWindowsPPKPathDetectionAndMigration() {
+        let paths = [
+            "C:\\Users\\cp\\OneDrive\\SSH Keys\\srv1\\srv1.ppk",
+            "C:\\Users\\cp\\OneDrive\\SSH Keys\\srv2\\srv2.ppk",
+            "C:\\Users\\cp\\OneDrive\\SSH Keys\\nested\\sub\\srv3.ppk"
+        ]
+        let detected = PathMigrationEngine.detectCommonBaseFolder(from: paths)
+        XCTAssertEqual(detected, "C:\\Users\\cp\\OneDrive\\SSH Keys")
+
+        let migrated = PathMigrationEngine.migratePath(
+            "C:\\Users\\cp\\OneDrive\\SSH Keys\\srv1\\srv1.ppk",
+            windowsBase: detected ?? "",
+            macTarget: "/Users/cpfaffinger/Library/CloudStorage/OneDrive-Persönlich/SSH Keys"
+        )
+        XCTAssertEqual(migrated, "/Users/cpfaffinger/Library/CloudStorage/OneDrive-Persönlich/SSH Keys/srv1/srv1.ppk")
+
+        let s1 = SessionProfile(
+            name: "srv1",
+            folder: "backup",
+            host: "srv1.example.com",
+            username: "root",
+            authMethod: .privateKey,
+            privateKeyPath: "C:\\Users\\cp\\OneDrive\\SSH Keys\\srv1\\srv1.ppk",
+            localStartDirectory: "C:\\Users\\cp\\Documents"
+        )
+        let migratedSessions = PathMigrationEngine.applyMigration(
+            to: [s1],
+            keyWindowsBase: "C:\\Users\\cp\\OneDrive\\SSH Keys",
+            keyMacTarget: "/Users/test/SSH Keys",
+            resetWindowsLocalDirsToHome: true
+        )
+        XCTAssertEqual(migratedSessions[0].privateKeyPath, "/Users/test/SSH Keys/srv1/srv1.ppk")
+        XCTAssertFalse(PathMigrationEngine.isWindowsPath(migratedSessions[0].localStartDirectory))
+    }
+
+    func testSSHErrorFormatterIncludesDiagnosticDetails() {
+        let err = SSHTransportError.authenticationFailed(details: "Permission denied (publickey).")
+        let short = SSHErrorFormatter.shortDescription(err)
+        XCTAssertTrue(short.contains("Permission denied"))
+
+        let profile = SessionProfile(name: "Test", host: "example.com", port: 22, username: "root")
+        let report = SSHErrorFormatter.fullDiagnosticReport(
+            error: err,
+            profile: profile,
+            recentLogs: [SessionLogEntry(level: .error, message: "Permission denied (publickey).")]
+        )
+        XCTAssertTrue(report.contains("example.com"))
+        XCTAssertTrue(report.contains("Permission denied"))
+        XCTAssertTrue(report.contains("MacSCP Connection Error Report"))
+    }
 }

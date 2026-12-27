@@ -295,6 +295,7 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
 
     @Published public var isBusy: Bool = false
     @Published public var statusError: String?
+    @Published public var statusErrorReport: String?
 
     public let connection: SSHConnectionSession
     private let editWatcher = RemoteEditWatcher()
@@ -333,6 +334,7 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
         self.lastPassphrase = passphrase
         self.connectionState = .connecting
         self.statusError = nil
+        self.statusErrorReport = nil
 
         let hostAppState = self.appState
         do {
@@ -348,9 +350,15 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
             self.remotePath = resolved
             await refreshRemote()
         } catch {
-            self.connectionState = .error(error.localizedDescription)
-            self.statusError = error.localizedDescription
-            self.logs.append(SessionLogEntry(level: .error, message: error.localizedDescription))
+            let short = SSHErrorFormatter.shortDescription(error)
+            self.logs.append(SessionLogEntry(level: .error, message: short))
+            self.connectionState = .error(short)
+            self.statusError = short
+            self.statusErrorReport = SSHErrorFormatter.fullDiagnosticReport(
+                error: error,
+                profile: profile,
+                recentLogs: self.logs
+            )
         }
     }
 
@@ -471,8 +479,10 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
             remoteFiles = entries
             selectedRemoteIDs.removeAll()
         } catch {
-            statusError = error.localizedDescription
-            logs.append(SessionLogEntry(level: .error, message: "List failed: \(error.localizedDescription)"))
+            let short = SSHErrorFormatter.shortDescription(error)
+            statusError = short
+            logs.append(SessionLogEntry(level: .error, message: "List failed: \(short)"))
+            statusErrorReport = SSHErrorFormatter.fullDiagnosticReport(error: error, profile: profile, recentLogs: logs)
         }
     }
 
@@ -758,8 +768,9 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
             }
             startShell(on: conn)
         } catch {
-            errorMessage = error.localizedDescription
-            onDataReceived?(Data("\r\n\u{1B}[31mConnection failed: \(error.localizedDescription)\u{1B}[0m\r\n".utf8))
+            let short = SSHErrorFormatter.shortDescription(error)
+            errorMessage = short
+            onDataReceived?(Data("\r\n\u{1B}[31mConnection failed: \(short)\u{1B}[0m\r\n".utf8))
         }
     }
 

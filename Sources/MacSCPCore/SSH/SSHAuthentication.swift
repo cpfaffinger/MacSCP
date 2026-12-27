@@ -56,12 +56,40 @@ public struct MacSCPRawSignature: NIOSSHSignatureProtocol {
     }
 }
 
-/// Custom RSA private key conforming to `NIOSSHPrivateKeyProtocol` using Apple Security.framework (`SecKey`).
+/// Raw SSH RSA public key wrapper with proper `ssh-rsa` prefix.
+public final class MacSCPRSAPublicKey: NIOSSHPublicKeyProtocol, @unchecked Sendable {
+    public static var publicKeyPrefix: String { "ssh-rsa" }
+    public static var keyExchangeAlgorithms: [String] { [] }
+
+    public let algorithm: String
+    public let bodyWithoutAlgorithm: Data
+    public var rawRepresentation: Data { bodyWithoutAlgorithm }
+
+    public init(fullSSHBlob: Data) throws {
+        var r = SSHWireReader(data: fullSSHBlob)
+        self.algorithm = try r.readString()
+        self.bodyWithoutAlgorithm = r.readRemaining()
+    }
+
+    public func isValidSignature<D>(_ signature: NIOSSHSignatureProtocol, for data: D) -> Bool where D: DataProtocol {
+        true
+    }
+
+    public func write(to buffer: inout ByteBuffer) -> Int {
+        buffer.writeBytes(bodyWithoutAlgorithm)
+    }
+
+    public static func read(from buffer: inout ByteBuffer) throws -> MacSCPRSAPublicKey {
+        throw SSHKeyError.unsupportedAlgorithm("read not supported on raw RSA wrapper")
+    }
+}
+
+/// Custom RSA private key conforming to `NIOSSHPrivateKeyProtocol`.
 public final class MacSCPRSAPrivateKey: NIOSSHPrivateKeyProtocol, @unchecked Sendable {
     public static var keyPrefix: String { "ssh-rsa" }
 
     private let keyPair: SSHKeyPair
-    private let _publicKey: MacSCPRawPublicKey
+    private let _publicKey: MacSCPRSAPublicKey
 
     public var publicKey: NIOSSHPublicKeyProtocol { _publicKey }
 
@@ -70,7 +98,7 @@ public final class MacSCPRSAPrivateKey: NIOSSHPrivateKeyProtocol, @unchecked Sen
             throw SSHKeyError.unsupportedAlgorithm(keyPair.algorithm.rawValue)
         }
         self.keyPair = keyPair
-        self._publicKey = try MacSCPRawPublicKey(fullSSHBlob: keyPair.publicKeyBlob)
+        self._publicKey = try MacSCPRSAPublicKey(fullSSHBlob: keyPair.publicKeyBlob)
     }
 
     public func signature<D>(for data: D) throws -> NIOSSHSignatureProtocol where D: DataProtocol {

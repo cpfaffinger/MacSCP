@@ -341,6 +341,31 @@ struct PuTTYTerminalView: View {
 
             Divider()
 
+            if let err = viewModel.errorMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    Text(err)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                    Spacer()
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(err, forType: .string)
+                    } label: {
+                        Label(l10n.text(.copyError), systemImage: "doc.on.doc")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Button(l10n.text(.close)) { viewModel.errorMessage = nil }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.red.opacity(0.16))
+            }
+
             SwiftTermRepresentable(viewModel: viewModel)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

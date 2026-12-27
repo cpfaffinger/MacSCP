@@ -244,6 +244,21 @@ public enum StringsDE {
         .installUpdateNow: "Update laden & installieren",
         .openReleasePage: "GitHub-Release öffnen",
         .downloadingUpdate: "Update wird geladen und geprüft…",
-        .checkingForUpdates: "Prüfe GitHub Releases…"
+        .checkingForUpdates: "Prüfe GitHub Releases…",
+
+        // Import Migration & Error Copy
+        .importWizardTitle: "Import- & Pfad-Migrationsassistent",
+        .detectedWindowsBase: "Erkannter Windows-PPK-Basisordner",
+        .targetMacFolder: "Zielordner auf diesem Mac",
+        .resetWindowsLocalDirs: "Windows-Startordner (C:\\…) auf macOS-Benutzerordner zurücksetzen",
+        .keysVerifiedFormat: "%d / %d Private-Key-Datei(en) auf diesem Mac gefunden",
+        .importNow: "Sitzungen importieren",
+        .keyStatusFound: "Gefunden",
+        .keyStatusMissing: "Fehlt",
+        .copyError: "Fehler kopieren",
+        .copied: "Kopiert!",
+        .errorDetails: "Details…",
+        .errorReportTitle: "Verbindungsfehler-Diagnose",
+        .copyFullReport: "Vollständigen Bericht kopieren"
     ]
 }

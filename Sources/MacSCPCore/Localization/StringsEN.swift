@@ -244,6 +244,21 @@ public enum StringsEN {
         .installUpdateNow: "Download & Install Update",
         .openReleasePage: "Open GitHub Release",
         .downloadingUpdate: "Downloading and verifying update…",
-        .checkingForUpdates: "Checking GitHub Releases…"
+        .checkingForUpdates: "Checking GitHub Releases…",
+
+        // Import Migration & Error Copy
+        .importWizardTitle: "Import & Path Migration Wizard",
+        .detectedWindowsBase: "Detected Windows PPK Base Folder",
+        .targetMacFolder: "Target macOS Folder",
+        .resetWindowsLocalDirs: "Reset Windows local start folders (C:\\…) to macOS Home",
+        .keysVerifiedFormat: "%d / %d private key file(s) found on this Mac",
+        .importNow: "Import Sessions",
+        .keyStatusFound: "Found",
+        .keyStatusMissing: "Missing",
+        .copyError: "Copy Error",
+        .copied: "Copied!",
+        .errorDetails: "Details…",
+        .errorReportTitle: "Connection Error Diagnostics",
+        .copyFullReport: "Copy Full Report"
     ]
 }
