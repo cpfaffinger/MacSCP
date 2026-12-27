@@ -33,92 +33,116 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/MacSCP"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 
-# Generate clean vector AppIcon.icns using Swift + AppKit + iconutil
-ICONSET_DIR="/tmp/MacSCP.iconset"
-rm -rf "$ICONSET_DIR"
-mkdir -p "$ICONSET_DIR"
-
-swift - "$ICONSET_DIR" << 'SWIFT'
-import AppKit
+# Generate vector AppIcon.icns directly using CoreGraphics + CoreText (no iconutil dependency)
+cat > /tmp/macscp_gen_icon.swift << 'SWIFT'
 import Foundation
+import CoreGraphics
+import CoreText
+import ImageIO
+import UniformTypeIdentifiers
 
-let outDir = CommandLine.arguments[1]
-let sizes: [(Int, String)] = [
-    (16, "icon_16x16.png"),
-    (32, "icon_16x16@2x.png"),
-    (32, "icon_32x32.png"),
-    (64, "icon_32x32@2x.png"),
-    (128, "icon_128x128.png"),
-    (256, "icon_128x128@2x.png"),
-    (256, "icon_256x256.png"),
-    (512, "icon_256x256@2x.png"),
-    (512, "icon_512x512.png"),
-    (1024, "icon_512x512@2x.png")
+let outICNS = CommandLine.arguments[1]
+let entries: [(String, Int)] = [
+    ("icp4", 16),
+    ("icp5", 32),
+    ("icp6", 64),
+    ("ic07", 128),
+    ("ic08", 256),
+    ("ic09", 512),
+    ("ic10", 1024),
+    ("ic11", 32),
+    ("ic12", 64),
+    ("ic13", 256),
+    ("ic14", 512)
 ]
 
-for (px, filename) in sizes {
-    let size = NSSize(width: px, height: px)
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: px,
-        pixelsHigh: px,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
+let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+var pngCache: [Int: Data] = [:]
+
+func renderPNG(px: Int) -> Data {
+    if let cached = pngCache[px] { return cached }
+    let w = CGFloat(px)
+    let ctx = CGContext(
+        data: nil,
+        width: px,
+        height: px,
+        bitsPerComponent: 8,
+        bytesPerRow: px * 4,
+        space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     )!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 
-    let rect = NSRect(origin: .zero, size: size)
-    let inset = CGFloat(px) * 0.08
-    let bgRect = rect.insetBy(dx: inset, dy: inset)
-    let radius = CGFloat(px) * 0.21
-    let bgPath = NSBezierPath(roundedRect: bgRect, xRadius: radius, yRadius: radius)
+    let inset = w * 0.08
+    let bgRect = CGRect(x: inset, y: inset, width: w - inset * 2, height: w - inset * 2)
+    let bgPath = CGPath(roundedRect: bgRect, cornerWidth: w * 0.21, cornerHeight: w * 0.21, transform: nil)
+    ctx.saveGState()
+    ctx.addPath(bgPath)
+    ctx.clip()
 
-    let gradient = NSGradient(
-        starting: NSColor(srgbRed: 0.10, green: 0.32, blue: 0.68, alpha: 1.0),
-        ending: NSColor(srgbRed: 0.05, green: 0.14, blue: 0.34, alpha: 1.0)
-    )!
-    gradient.draw(in: bgPath, angle: -90)
-
-    // Subtle Commander split-pane accent + terminal chevron
-    NSColor.white.withAlphaComponent(0.18).setFill()
-    let paneInset = CGFloat(px) * 0.17
-    let paneW = (CGFloat(px) - paneInset * 2 - CGFloat(px) * 0.04) / 2
-    let paneH = CGFloat(px) * 0.38
-    let paneY = CGFloat(px) * 0.44
-    NSBezierPath(roundedRect: NSRect(x: paneInset, y: paneY, width: paneW, height: paneH), xRadius: CGFloat(px) * 0.04, yRadius: CGFloat(px) * 0.04).fill()
-    NSBezierPath(roundedRect: NSRect(x: paneInset + paneW + CGFloat(px) * 0.04, y: paneY, width: paneW, height: paneH), xRadius: CGFloat(px) * 0.04, yRadius: CGFloat(px) * 0.04).fill()
-
-    // Terminal bar at bottom
-    NSColor(srgbRed: 0.04, green: 0.08, blue: 0.14, alpha: 0.88).setFill()
-    NSBezierPath(roundedRect: NSRect(x: paneInset, y: CGFloat(px) * 0.16, width: CGFloat(px) - paneInset * 2, height: CGFloat(px) * 0.23), xRadius: CGFloat(px) * 0.04, yRadius: CGFloat(px) * 0.04).fill()
-
-    // Green terminal prompt ">_"
-    let font = NSFont.monospacedSystemFont(ofSize: CGFloat(px) * 0.15, weight: .bold)
-    let attrs: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .foregroundColor: NSColor(srgbRed: 0.35, green: 0.95, blue: 0.55, alpha: 1.0)
-    ]
-    let prompt = NSAttributedString(string: ">_ SCP", attributes: attrs)
-    prompt.draw(at: NSPoint(x: paneInset + CGFloat(px) * 0.05, y: CGFloat(px) * 0.185))
-
-    NSGraphicsContext.restoreGraphicsState()
-
-    if let png = rep.representation(using: .png, properties: [:]) {
-        try png.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(filename))
+    let colors = [
+        CGColor(colorSpace: cs, components: [0.10, 0.36, 0.74, 1.0])!,
+        CGColor(colorSpace: cs, components: [0.05, 0.14, 0.34, 1.0])!
+    ] as CFArray
+    if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0.0, 1.0]) {
+        ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: w), end: CGPoint(x: 0, y: 0), options: [])
     }
-}
-SWIFT
+    ctx.restoreGState()
 
-if command -v iconutil >/dev/null 2>&1; then
-    iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
-fi
-rm -rf "$ICONSET_DIR"
+    let paneInset = w * 0.17
+    let gap = w * 0.04
+    let paneW = (w - paneInset * 2 - gap) / 2
+    let paneH = w * 0.38
+    let paneY = w * 0.44
+    ctx.setFillColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.22)
+    ctx.addPath(CGPath(roundedRect: CGRect(x: paneInset, y: paneY, width: paneW, height: paneH), cornerWidth: w * 0.04, cornerHeight: w * 0.04, transform: nil))
+    ctx.addPath(CGPath(roundedRect: CGRect(x: paneInset + paneW + gap, y: paneY, width: paneW, height: paneH), cornerWidth: w * 0.04, cornerHeight: w * 0.04, transform: nil))
+    ctx.fillPath()
+
+    let termRect = CGRect(x: paneInset, y: w * 0.16, width: w - paneInset * 2, height: w * 0.23)
+    ctx.setFillColor(red: 0.04, green: 0.08, blue: 0.14, alpha: 0.90)
+    ctx.addPath(CGPath(roundedRect: termRect, cornerWidth: w * 0.04, cornerHeight: w * 0.04, transform: nil))
+    ctx.fillPath()
+
+    if px >= 32 {
+        let font = CTFontCreateWithName("Menlo-Bold" as CFString, w * 0.14, nil)
+        let textColor = CGColor(colorSpace: cs, components: [0.35, 0.95, 0.55, 1.0])!
+        let attrStr = CFAttributedStringCreate(
+            nil,
+            ">_ SCP" as CFString,
+            [kCTFontAttributeName: font, kCTForegroundColorAttributeName: textColor] as CFDictionary
+        )!
+        let line = CTLineCreateWithAttributedString(attrStr)
+        ctx.textPosition = CGPoint(x: paneInset + w * 0.06, y: w * 0.22)
+        CTLineDraw(line, ctx)
+    }
+
+    let cgImg = ctx.makeImage()!
+    let data = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, cgImg, nil)
+    CGImageDestinationFinalize(dest)
+    let result = data as Data
+    pngCache[px] = result
+    return result
+}
+
+var body = Data()
+for (tag, px) in entries {
+    let png = renderPNG(px: px)
+    body.append(contentsOf: tag.utf8)
+    var chunkLen = UInt32(8 + png.count).bigEndian
+    withUnsafeBytes(of: &chunkLen) { body.append(contentsOf: $0) }
+    body.append(png)
+}
+
+var icns = Data("icns".utf8)
+var totalLen = UInt32(8 + body.count).bigEndian
+withUnsafeBytes(of: &totalLen) { icns.append(contentsOf: $0) }
+icns.append(body)
+try icns.write(to: URL(fileURLWithPath: outICNS))
+SWIFT
+CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache swift -module-cache-path /tmp/swift-module-cache /tmp/macscp_gen_icon.swift "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+rm -f /tmp/macscp_gen_icon.swift
 
 echo "==> Ad-hoc signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"
