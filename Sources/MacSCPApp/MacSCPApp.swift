@@ -24,9 +24,29 @@ struct MacSCPApplication: App {
                     appState.showSiteManager = true
                 }
                 .keyboardShortcut("n", modifiers: [.command])
+
+                Divider()
+
+                Button(l10n.text(.closeTab)) {
+                    appState.closeActiveTab()
+                }
+                .keyboardShortcut("w", modifiers: [.command])
+                .disabled(appState.activeTabID == nil)
             }
 
-            CommandMenu("Tools") {
+            CommandMenu(l10n.text(.sessionMenu)) {
+                Button(l10n.text(.restartSession)) {
+                    appState.restartActiveTab()
+                }
+                .keyboardShortcut("r", modifiers: [.command])
+                .disabled(appState.activeTabID == nil)
+
+                Button(l10n.text(.duplicateSession)) {
+                    appState.duplicateActiveTab()
+                }
+                .keyboardShortcut("d", modifiers: [.command])
+                .disabled(appState.activeTabID == nil)
+
                 Button(l10n.text(.openInTerminal)) {
                     appState.openTerminalForActiveCommander()
                 }
@@ -35,6 +55,13 @@ struct MacSCPApplication: App {
 
                 Divider()
 
+                Button(l10n.text(.closeTab)) {
+                    appState.closeActiveTab()
+                }
+                .disabled(appState.activeTabID == nil)
+            }
+
+            CommandMenu("Tools") {
                 Button(l10n.text(.puttyGen)) {
                     appState.showPuTTYgen = true
                 }

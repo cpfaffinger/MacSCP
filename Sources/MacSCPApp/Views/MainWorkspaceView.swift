@@ -20,54 +20,69 @@ struct MainWorkspaceView: View {
         VStack(spacing: 0) {
             // Session Tabs Bar
             if !appState.tabs.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(appState.tabs) { tab in
-                            let isSelected = tab.id == appState.activeTabID
-                            HStack(spacing: 6) {
-                                Image(systemName: tab.iconName)
-                                    .font(.caption)
-                                Text(tab.title)
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                Button {
-                                    appState.closeTab(id: tab.id)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                }
-                                .buttonStyle(.plain)
-                                .opacity(0.7)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(isSelected ? Color.accentColor.opacity(0.2) : Color(nsColor: .controlBackgroundColor))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .stroke(isSelected ? Color.accentColor : Color.secondary.opacity(0.2), lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .onTapGesture {
-                                appState.activeTabID = tab.id
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(appState.tabs) { tab in
+                                SessionTabItemView(
+                                    tab: tab,
+                                    isSelected: tab.id == appState.activeTabID,
+                                    tabCount: appState.tabs.count,
+                                    onSelect: { appState.activeTabID = tab.id },
+                                    onRestart: { appState.restartTab(id: tab.id) },
+                                    onDuplicate: { appState.duplicateTab(id: tab.id) },
+                                    onOpenTerminal: {
+                                        if case .commander(let vm) = tab {
+                                            vm.openFullPuTTYTab()
+                                        }
+                                    },
+                                    onClose: { appState.closeTab(id: tab.id) },
+                                    onCloseOthers: { appState.closeOtherTabs(keeping: tab.id) }
+                                )
                             }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+
+                    Divider().frame(height: 22)
+
+                    Button {
+                        appState.showSiteManager = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 28, height: 26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.text(.newSession))
+                    .padding(.horizontal, 6)
                 }
                 .background(Color(nsColor: .windowBackgroundColor))
                 Divider()
             }
 
-            // Active Tab Content or Welcome Quick-Connect Dashboard
-            if let activeID = appState.activeTabID,
-               let activeTab = appState.tabs.first(where: { $0.id == activeID }) {
-                switch activeTab {
-                case .commander(let vm):
-                    CommanderView(viewModel: vm)
-                case .terminal(let vm):
-                    PuTTYTerminalView(viewModel: vm)
+            // Active Tab Content (ZStack keeps SwiftTerm buffers alive when switching tabs)
+            if !appState.tabs.isEmpty {
+                ZStack {
+                    ForEach(appState.tabs) { tab in
+                        let isSelected = tab.id == appState.activeTabID
+                        Group {
+                            switch tab {
+                            case .commander(let vm):
+                                CommanderView(viewModel: vm)
+                            case .terminal(let vm):
+                                PuTTYTerminalView(viewModel: vm)
+                            }
+                        }
+                        .id(tab.id)
+                        .opacity(isSelected ? 1 : 0)
+                        .allowsHitTesting(isSelected)
+                        .zIndex(isSelected ? 1 : 0)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 welcomeDashboard
             }
@@ -383,6 +398,219 @@ struct MainWorkspaceView: View {
         } else {
             appState.openCommander(for: profile, password: pwd, passphrase: pass)
         }
+    }
+}
+
+private struct SessionTabItemView: View {
+    let tab: WorkspaceTabKind
+    let isSelected: Bool
+    let tabCount: Int
+    let onSelect: () -> Void
+    let onRestart: () -> Void
+    let onDuplicate: () -> Void
+    let onOpenTerminal: () -> Void
+    let onClose: () -> Void
+    let onCloseOthers: () -> Void
+
+    @ObservedObject var l10n = LocalizationManager.shared
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            // Left: dedicated select-tab Button so inner action buttons never collide with a parent tap gesture
+            Button(action: onSelect) {
+                HStack(spacing: 6) {
+                    tabStatusDot
+                    Image(systemName: tab.iconName)
+                        .font(.system(size: 11))
+                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    tabTitleLabel
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 4)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Right: spacious 22x22pt action controls (Restart, Duplicate, Close)
+            HStack(spacing: 2) {
+                if isSelected || isHovered {
+                    TabActionIconButton(
+                        systemImage: "arrow.clockwise",
+                        helpText: "\(l10n.text(.restartSession)) (⌘R)",
+                        isDestructive: false,
+                        action: onRestart
+                    )
+                    TabActionIconButton(
+                        systemImage: "plus.square.on.square",
+                        helpText: "\(l10n.text(.duplicateSession)) (⌘D)",
+                        isDestructive: false,
+                        action: onDuplicate
+                    )
+                }
+
+                TabActionIconButton(
+                    systemImage: "xmark",
+                    helpText: "\(l10n.text(.closeTab)) (⌘W)",
+                    isDestructive: true,
+                    action: onClose
+                )
+            }
+            .padding(.trailing, 6)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(isSelected ? Color.accentColor.opacity(0.18) : (isHovered ? Color.secondary.opacity(0.12) : Color(nsColor: .controlBackgroundColor)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(isSelected ? Color.accentColor.opacity(0.85) : Color.secondary.opacity(0.24), lineWidth: 1)
+        )
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .contextMenu {
+            Button {
+                onRestart()
+            } label: {
+                Label(l10n.text(.restartSession), systemImage: "arrow.clockwise")
+            }
+
+            Button {
+                onDuplicate()
+            } label: {
+                Label(l10n.text(.duplicateSession), systemImage: "plus.square.on.square")
+            }
+
+            if case .commander(let vm) = tab {
+                Button {
+                    onOpenTerminal()
+                } label: {
+                    Label(l10n.text(.openInTerminal), systemImage: "terminal")
+                }
+                .disabled(vm.connectionState != .connected)
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                onClose()
+            } label: {
+                Label(l10n.text(.closeTab), systemImage: "xmark")
+            }
+
+            Button {
+                onCloseOthers()
+            } label: {
+                Label(l10n.text(.closeOtherTabs), systemImage: "xmark.square")
+            }
+            .disabled(tabCount <= 1)
+        }
+    }
+
+    @ViewBuilder
+    private var tabStatusDot: some View {
+        switch tab {
+        case .commander(let vm):
+            CommanderStatusDot(viewModel: vm)
+        case .terminal(let vm):
+            TerminalStatusDot(viewModel: vm)
+        }
+    }
+
+    @ViewBuilder
+    private var tabTitleLabel: some View {
+        switch tab {
+        case .commander(let vm):
+            Text(vm.profile.name.isEmpty ? vm.profile.host : vm.profile.name)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                .lineLimit(1)
+                .frame(maxWidth: 180, alignment: .leading)
+        case .terminal(let vm):
+            TerminalTitleText(viewModel: vm, isSelected: isSelected)
+        }
+    }
+}
+
+private struct CommanderStatusDot: View {
+    @ObservedObject var viewModel: CommanderViewModel
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 7, height: 7)
+    }
+
+    private var color: Color {
+        switch viewModel.connectionState {
+        case .connected: return .green
+        case .connecting: return .orange
+        case .disconnected: return .gray
+        case .error: return .red
+        }
+    }
+}
+
+private struct TerminalStatusDot: View {
+    @ObservedObject var viewModel: TerminalViewModel
+
+    var body: some View {
+        Circle()
+            .fill(viewModel.isConnected ? .green : (viewModel.isConnecting ? .orange : .red))
+            .frame(width: 7, height: 7)
+    }
+}
+
+private struct TerminalTitleText: View {
+    @ObservedObject var viewModel: TerminalViewModel
+    let isSelected: Bool
+
+    var body: some View {
+        Text(viewModel.windowTitle)
+            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+            .lineLimit(1)
+            .frame(maxWidth: 180, alignment: .leading)
+    }
+}
+
+private struct TabActionIconButton: View {
+    let systemImage: String
+    let helpText: String
+    let isDestructive: Bool
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(foregroundColor)
+                .frame(width: 22, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(backgroundColor)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+
+    private var foregroundColor: Color {
+        if isHovered {
+            return isDestructive ? .red : .primary
+        }
+        return .secondary
+    }
+
+    private var backgroundColor: Color {
+        if !isHovered { return .clear }
+        return isDestructive ? Color.red.opacity(0.18) : Color.secondary.opacity(0.20)
     }
 }
 

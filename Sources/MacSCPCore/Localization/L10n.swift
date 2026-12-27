@@ -316,4 +316,11 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case errorDetails
     case errorReportTitle
     case copyFullReport
+
+    // Tab & Session Controls
+    case restartSession
+    case duplicateSession
+    case closeTab
+    case closeOtherTabs
+    case sessionMenu
 }

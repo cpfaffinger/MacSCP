@@ -255,7 +255,7 @@ struct PuTTYTerminalView: View {
             // PuTTY Control Bar
             HStack(spacing: 10) {
                 Circle()
-                    .fill(viewModel.isConnected ? Color.green : Color.red)
+                    .fill(viewModel.isConnected ? Color.green : (viewModel.isConnecting ? Color.orange : Color.red))
                     .frame(width: 8, height: 8)
                 Text(viewModel.profile.displayAddress)
                     .font(.system(.caption, design: .monospaced))
@@ -316,6 +316,22 @@ struct PuTTYTerminalView: View {
                 .controlSize(.small)
 
                 if !isEmbedded {
+                    Divider().frame(height: 16)
+
+                    Button {
+                        Task { await viewModel.restart() }
+                    } label: {
+                        if viewModel.isConnected {
+                            Image(systemName: "arrow.clockwise")
+                        } else {
+                            Label(l10n.text(.restartSession), systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .help("\(l10n.text(.restartSession)) (⌘R)")
+                    .modifier(TerminalRestartButtonStyle(isProminent: !viewModel.isConnected && !viewModel.isConnecting))
+                    .controlSize(.small)
+                    .disabled(viewModel.isConnecting)
+
                     Button {
                         showTunnels = true
                     } label: {
@@ -324,13 +340,23 @@ struct PuTTYTerminalView: View {
                     .help(l10n.text(.tunnels))
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(!viewModel.isConnected)
 
                     Button {
                         viewModel.duplicateTerminal()
                     } label: {
                         Image(systemName: "plus.square.on.square")
                     }
-                    .help(l10n.text(.terminalDuplicateSession))
+                    .help("\(l10n.text(.duplicateSession)) (⌘D)")
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
+                        viewModel.closeTab()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .help("\(l10n.text(.closeTab)) (⌘W)")
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
@@ -373,6 +399,19 @@ struct PuTTYTerminalView: View {
             if let conn = viewModel.activeConnection {
                 TunnelControlView(connection: conn)
             }
+        }
+    }
+}
+
+private struct TerminalRestartButtonStyle: ViewModifier {
+    let isProminent: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isProminent {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
         }
     }
 }

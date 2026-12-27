@@ -259,6 +259,13 @@ public enum StringsEN {
         .copied: "Copied!",
         .errorDetails: "Details…",
         .errorReportTitle: "Connection Error Diagnostics",
-        .copyFullReport: "Copy Full Report"
+        .copyFullReport: "Copy Full Report",
+
+        // Tab & Session Controls
+        .restartSession: "Restart Session",
+        .duplicateSession: "Duplicate Session",
+        .closeTab: "Close Tab",
+        .closeOtherTabs: "Close Other Tabs",
+        .sessionMenu: "Session"
     ]
 }

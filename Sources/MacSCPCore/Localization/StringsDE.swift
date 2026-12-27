@@ -259,6 +259,13 @@ public enum StringsDE {
         .copied: "Kopiert!",
         .errorDetails: "Details…",
         .errorReportTitle: "Verbindungsfehler-Diagnose",
-        .copyFullReport: "Vollständigen Bericht kopieren"
+        .copyFullReport: "Vollständigen Bericht kopieren",
+
+        // Tab & Session Controls
+        .restartSession: "Sitzung neu starten",
+        .duplicateSession: "Sitzung duplizieren",
+        .closeTab: "Tab schließen",
+        .closeOtherTabs: "Andere Tabs schließen",
+        .sessionMenu: "Sitzung"
     ]
 }

@@ -217,12 +217,19 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func openTerminalSharingConnection(_ connection: SSHConnectionSession, initialDirectory: String?) {
+    public func openTerminalSharingConnection(
+        _ connection: SSHConnectionSession,
+        initialDirectory: String?,
+        password: String? = nil,
+        passphrase: String? = nil
+    ) {
         let vm = TerminalViewModel(
             profile: connection.profile,
             existingConnection: connection,
             initialDirectory: initialDirectory,
-            appState: self
+            appState: self,
+            password: password,
+            passphrase: passphrase
         )
         tabs.append(.terminal(vm))
         activeTabID = vm.id
@@ -261,8 +268,56 @@ public final class AppState: ObservableObject {
             Task { await vm.close() }
         }
         if activeTabID == id {
-            activeTabID = tabs.last?.id
+            if tabs.isEmpty {
+                activeTabID = nil
+            } else {
+                let nextIdx = min(idx, tabs.count - 1)
+                activeTabID = tabs[nextIdx].id
+            }
         }
+    }
+
+    public func closeOtherTabs(keeping keepID: UUID) {
+        let toClose = tabs.filter { $0.id != keepID }.map(\.id)
+        for id in toClose {
+            closeTab(id: id)
+        }
+        activeTabID = keepID
+    }
+
+    public func closeActiveTab() {
+        guard let activeID = activeTabID else { return }
+        closeTab(id: activeID)
+    }
+
+    public func restartTab(id: UUID) {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        switch tab {
+        case .commander(let vm):
+            Task { await vm.reconnect() }
+        case .terminal(let vm):
+            Task { await vm.restart() }
+        }
+    }
+
+    public func restartActiveTab() {
+        guard let activeID = activeTabID else { return }
+        restartTab(id: activeID)
+    }
+
+    public func duplicateTab(id: UUID) {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        switch tab {
+        case .commander(let vm):
+            openCommander(for: vm.profile, password: vm.cachedPassword, passphrase: vm.cachedPassphrase)
+        case .terminal(let vm):
+            vm.duplicateTerminal()
+        }
+    }
+
+    public func duplicateActiveTab() {
+        guard let activeID = activeTabID else { return }
+        duplicateTab(id: activeID)
     }
 
     // MARK: - Host Key Verification Prompt
@@ -323,6 +378,9 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
     private let editWatcher = RemoteEditWatcher()
     private var lastPassword: String?
     private var lastPassphrase: String?
+
+    public var cachedPassword: String? { lastPassword }
+    public var cachedPassphrase: String? { lastPassphrase }
 
     public init(profile: SessionProfile, appState: AppState) {
         self.profile = profile
@@ -725,7 +783,12 @@ public final class CommanderViewModel: ObservableObject, Identifiable {
 
     public func openFullPuTTYTab() {
         guard connectionState == .connected else { return }
-        appState?.openTerminalSharingConnection(connection, initialDirectory: remotePath)
+        appState?.openTerminalSharingConnection(
+            connection,
+            initialDirectory: remotePath,
+            password: lastPassword,
+            passphrase: lastPassphrase
+        )
     }
 
     private func joinRemote(_ base: String, _ name: String) -> String {
@@ -744,6 +807,7 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
 
     @Published public var windowTitle: String
     @Published public var isConnected: Bool = false
+    @Published public var isConnecting: Bool = false
     @Published public var errorMessage: String?
     @Published public var terminalSettings: PuTTYTerminalSettings
     @Published public var isLogging: Bool = false
@@ -756,6 +820,8 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
     private weak var sharedConnection: SSHConnectionSession?
     private var shellSession: InteractiveShellSession?
     private let initialDirectory: String?
+    private var lastPassword: String?
+    private var lastPassphrase: String?
     private var pendingCols: Int = 100
     private var pendingRows: Int = 30
 
@@ -763,12 +829,16 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
         profile: SessionProfile,
         existingConnection: SSHConnectionSession?,
         initialDirectory: String?,
-        appState: AppState
+        appState: AppState,
+        password: String? = nil,
+        passphrase: String? = nil
     ) {
         self.profile = profile
         self.sharedConnection = existingConnection
         self.initialDirectory = initialDirectory
         self.appState = appState
+        self.lastPassword = password
+        self.lastPassphrase = passphrase
         self.terminalSettings = profile.terminalSettings
         self.windowTitle = "PuTTY — \(profile.name.isEmpty ? profile.displayAddress : profile.name)"
     }
@@ -778,6 +848,12 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
     }
 
     public func connectAndStart(password: String?, passphrase: String?) async {
+        self.lastPassword = password
+        self.lastPassphrase = passphrase
+        self.errorMessage = nil
+        self.isConnecting = true
+        defer { self.isConnecting = false }
+
         var sshProfile = profile
         sshProfile.protocolType = .sshOnly
         let conn = SSHConnectionSession(profile: sshProfile)
@@ -793,6 +869,7 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
         } catch {
             let short = SSHErrorFormatter.shortDescription(error)
             errorMessage = short
+            isConnected = false
             onDataReceived?(Data("\r\n\u{1B}[31mConnection failed: \(short)\u{1B}[0m\r\n".utf8))
         }
     }
@@ -800,6 +877,31 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
     public func startOnExistingConnection() {
         guard let conn = activeConnection else { return }
         startShell(on: conn)
+    }
+
+    public func restart() async {
+        errorMessage = nil
+        shellSession?.close()
+        shellSession = nil
+        isConnected = false
+
+        onDataReceived?(Data("\r\n\u{1B}[36m[Restarting SSH session…]\u{1B}[0m\r\n".utf8))
+
+        // If we are sharing a still-connected Commander session, spawn a fresh PTY on it immediately
+        if let shared = sharedConnection, shared.isConnected {
+            startShell(on: shared)
+            return
+        }
+
+        // Otherwise disconnect any previous owned session and open a fresh embedded connection
+        if let owned = ownedConnection {
+            await owned.disconnect()
+            ownedConnection = nil
+        }
+
+        let resolvedPassword = lastPassword ?? KeychainService.shared.readSecret(for: profile.id, kind: .password)
+        let resolvedPassphrase = lastPassphrase ?? KeychainService.shared.readSecret(for: profile.id, kind: .keyPassphrase)
+        await connectAndStart(password: resolvedPassword, passphrase: resolvedPassphrase)
     }
 
     private func startShell(on conn: SSHConnectionSession) {
@@ -823,6 +925,7 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
             shell.start(cols: pendingCols, rows: pendingRows)
         } catch {
             errorMessage = error.localizedDescription
+            isConnected = false
             onDataReceived?(Data("\r\n\u{1B}[31mFailed to open shell: \(error.localizedDescription)\u{1B}[0m\r\n".utf8))
         }
     }
@@ -853,15 +956,32 @@ public final class TerminalViewModel: ObservableObject, Identifiable {
     }
 
     public func duplicateTerminal() {
-        if let conn = activeConnection {
-            appState?.openTerminalSharingConnection(conn, initialDirectory: initialDirectory)
+        if let conn = activeConnection, conn.isConnected {
+            appState?.openTerminalSharingConnection(
+                conn,
+                initialDirectory: initialDirectory,
+                password: lastPassword,
+                passphrase: lastPassphrase
+            )
+        } else {
+            appState?.openStandaloneTerminal(
+                for: profile,
+                password: lastPassword,
+                passphrase: lastPassphrase,
+                initialDirectory: initialDirectory
+            )
         }
+    }
+
+    public func closeTab() {
+        appState?.closeTab(id: id)
     }
 
     public func close() async {
         shellSession?.close()
         shellSession = nil
         isConnected = false
+        isConnecting = false
         if let owned = ownedConnection {
             await owned.disconnect()
             ownedConnection = nil
